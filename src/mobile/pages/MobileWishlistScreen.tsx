@@ -25,6 +25,8 @@ export default function MobileWishlistScreen() {
   const [fetchError, setFetchError] = useState(false);
   const [retryTrigger, setRetryTrigger] = useState(0);
 
+  const wishlistKey = (user?.wishlist || []).join(',');
+
   useEffect(() => {
     if (!user || !user.wishlist || user.wishlist.length === 0) {
       setProducts([]);
@@ -74,7 +76,7 @@ export default function MobileWishlistScreen() {
     return () => {
       isMounted = false;
     };
-  }, [user, allLiveProducts, productsLoading, retryTrigger]);
+  }, [user?.uid, wishlistKey, allLiveProducts, productsLoading, retryTrigger]);
 
   const handleSingleRemove = async (productId: string) => {
     if (!user) return;
@@ -330,8 +332,13 @@ export default function MobileWishlistScreen() {
                         navigate('/cart');
                       } else {
                         const res = addItem(product, 1);
-                        if (res.success) toast.success("Product added to cart successfully.");
-                        else navigate('/cart');
+                        if (res.success) {
+                          toast.success("Product added to cart successfully.");
+                        } else if (res.limitReached) {
+                          toast.error("Cart limit reached (100 items max)");
+                        } else if (res.outOfStock) {
+                          toast.warning("This product is currently out of stock.");
+                        }
                       }
                     }}
                     className={`flex-1 py-1 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center justify-center gap-1 ${
@@ -339,7 +346,7 @@ export default function MobileWishlistScreen() {
                     }`}
                   >
                     <ShoppingCart className="w-3 h-3" />
-                    {isInCart ? 'In Cart' : 'Add'}
+                    {isInCart ? 'Go to Cart' : 'Add to Cart'}
                   </button>
 
                   <button

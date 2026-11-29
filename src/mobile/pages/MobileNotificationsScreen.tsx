@@ -35,7 +35,7 @@ export default function MobileNotificationsScreen() {
       setNotifications(docs);
     });
     return () => unsub();
-  }, [user]);
+  }, [user?.uid]);
 
   const handleRequestNotificationPermission = async () => {
     const res = await PushService.requestPermission();

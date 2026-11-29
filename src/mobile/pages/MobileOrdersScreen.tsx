@@ -80,7 +80,7 @@ export default function MobileOrdersScreen() {
       unsubReturn();
       unsubRefund();
     };
-  }, [user]);
+  }, [user?.uid, user?.email]);
 
   const filteredOrders = orders.filter(o => {
     if (filterTab === 'active') return ['pending', 'confirmed', 'packed', 'shipped', 'out_for_delivery'].includes(o.status);

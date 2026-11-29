@@ -122,7 +122,12 @@ export default function Checkout() {
   });
 
   // Load default address from user profile or location store when available
+  const addressInitializedUidRef = React.useRef<string | null>(null);
   React.useEffect(() => {
+    const currentUid = user?.uid || 'guest';
+    if (addressInitializedUidRef.current === currentUid) return;
+    addressInitializedUidRef.current = currentUid;
+
     const storeSelected = useLocationStore.getState().selectedAddress;
     if (user) {
       if (!user.displayName || user.displayName.startsWith('User ') || !user.phone) {
@@ -164,7 +169,7 @@ export default function Checkout() {
     } else {
       setIsEditingAddress(true);
     }
-  }, [user]);
+  }, [user?.uid]);
 
   const handleSaveFormAddress = async () => {
     if (!editAddressForm.fullName || editAddressForm.fullName.trim() === "") {

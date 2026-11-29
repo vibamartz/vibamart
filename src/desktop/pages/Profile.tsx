@@ -326,7 +326,7 @@ export default function Profile() {
       unsubWaitlist();
       unsubProfile();
     };
-  }, [user]);
+  }, [user?.uid, user?.email]);
 
   if (!user) {
     return (

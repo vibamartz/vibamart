@@ -122,6 +122,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   // Client-side non-intrusive DOM text translation for customer-facing sections
   const originalTextMap = useRef<WeakMap<Node, string>>(new WeakMap());
+  const lastTranslatedMap = useRef<WeakMap<Node, string>>(new WeakMap());
   const isTranslatingRef = useRef(false);
 
   useEffect(() => {
@@ -149,17 +150,20 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       const currentVal = node.nodeValue;
       if (!currentVal || !currentVal.trim()) return;
 
-      // Track original English text
-      if (!originalTextMap.current.has(node)) {
+      // If React or app code updated this text node since our last translation,
+      // treat the new DOM value as the fresh source text instead of reverting to stale text.
+      const lastTranslated = lastTranslatedMap.current.get(node);
+      if (!originalTextMap.current.has(node) || (lastTranslated !== undefined && currentVal !== lastTranslated)) {
         originalTextMap.current.set(node, currentVal);
       }
 
       const originalVal = originalTextMap.current.get(node) || currentVal;
 
       if (language === 'en') {
-        if (node.nodeValue !== originalVal) {
+        if (lastTranslated !== undefined && currentVal === lastTranslated && currentVal !== originalVal) {
           node.nodeValue = originalVal;
         }
+        lastTranslatedMap.current.delete(node);
         return;
       }
 
@@ -185,6 +189,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       if (node.nodeValue !== replaced) {
         node.nodeValue = replaced;
       }
+      lastTranslatedMap.current.set(node, replaced);
     }
 
     function walkAndTranslate(root: Node) {
@@ -201,6 +206,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
           walkAndTranslate(children[i]);
         }
       }
+    }
+
+    // When English is active, restore any previously translated nodes once and do not observe DOM mutations
+    if (language === 'en') {
+      walkAndTranslate(document.body);
+      return;
     }
 
     const observerConfig: MutationObserverInit = {

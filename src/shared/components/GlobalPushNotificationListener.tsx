@@ -48,7 +48,7 @@ export default function GlobalPushNotificationListener() {
     return () => {
       if (unsubFcm) unsubFcm();
     };
-  }, [user]);
+  }, [user?.uid]);
 
   // Request Native Notification Permission
   const handleEnableNotifications = async () => {

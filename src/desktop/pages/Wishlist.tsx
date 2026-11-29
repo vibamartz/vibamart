@@ -26,6 +26,8 @@ export default function Wishlist() {
   const [isBulkMode, setIsBulkMode] = useState(false);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
 
+  const wishlistKey = (user?.wishlist || []).join(',');
+
   useEffect(() => {
     let isMounted = true;
     const syncWishlist = async () => {
@@ -80,7 +82,7 @@ export default function Wishlist() {
     return () => {
       isMounted = false;
     };
-  }, [user, loading, allLiveProducts, productsLoading, retryTrigger]);
+  }, [user?.uid, wishlistKey, loading, allLiveProducts, productsLoading, retryTrigger]);
 
   const handleSingleRemove = async (productId: string) => {
     if (!user) return;
@@ -334,8 +336,13 @@ export default function Wishlist() {
                             navigate('/cart');
                           } else {
                             const res = addItem(product, 1);
-                            if (res.success) toast.success("Product added to cart successfully.");
-                            else navigate('/cart');
+                            if (res.success) {
+                              toast.success("Product added to cart successfully.");
+                            } else if (res.limitReached) {
+                              toast.error("Cart limit reached (100 items max)");
+                            } else if (res.outOfStock) {
+                              toast.warning("This product is currently out of stock.");
+                            }
                           }
                         }}
                         className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${isInCart
@@ -344,7 +351,7 @@ export default function Wishlist() {
                           }`}
                       >
                         <ShoppingCart className="w-4 h-4" />
-                        {isInCart ? 'In Cart' : 'Add to Cart'}
+                        {isInCart ? 'Go to Cart' : 'Add to Cart'}
                       </button>
 
                       <button

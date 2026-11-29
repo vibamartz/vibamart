@@ -25,6 +25,8 @@ function WishlistCartSection() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const wishlistKey = (user?.wishlist || []).join(',');
+
   useEffect(() => {
     if (!user?.wishlist || user.wishlist.length === 0) {
       setProducts([]);
@@ -51,7 +53,7 @@ function WishlistCartSection() {
       setLoading(false);
     });
     return () => unsubscribe();
-  }, [user?.wishlist]);
+  }, [wishlistKey]);
 
   return (
     <div className="mt-8 py-4 border-t border-gray-200/60">

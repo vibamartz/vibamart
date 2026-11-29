@@ -46,7 +46,7 @@ export default function MobileHeader({ onOpenSearch, onOpenNotifications }: Mobi
       setUnreadNotifCount(0);
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [user?.uid]);
 
   // Inner page header removed per requirements
   return null;

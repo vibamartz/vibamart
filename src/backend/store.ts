@@ -100,32 +100,35 @@ export const useAuthStore = create<AuthState>((set) => ({
 
             // Sync cart from Firebase if present, or write local cart to Firebase
             if (data.cart && Array.isArray(data.cart)) {
-              const localCart = useCartStore.getState().items;
-              const liveProducts = useProductStore.getState().products;
-              const hydratedCart = data.cart.map((remoteItem: any) => {
-                const liveProd = liveProducts.find(p => p.id === remoteItem.productId);
-                const localMatch = localCart.find(
-                  l => l.productId === remoteItem.productId && (l.variantId || undefined) === (remoteItem.variantId || undefined)
-                );
-                return {
-                  productId: remoteItem.productId,
-                  variantId: remoteItem.variantId || undefined,
-                  quantity: remoteItem.quantity || 1,
-                  product: liveProd || remoteItem.product || localMatch?.product || null
-                };
-              }).filter((item: any) => item.product !== null);
+              // Do not overwrite optimistic local cart while a cart write is in flight or pending
+              if (pendingCartSyncCount === 0 && !docSnap.metadata.hasPendingWrites) {
+                const localCart = useCartStore.getState().items;
+                const liveProducts = useProductStore.getState().products;
+                const hydratedCart = data.cart.map((remoteItem: any) => {
+                  const liveProd = liveProducts.find(p => p.id === remoteItem.productId);
+                  const localMatch = localCart.find(
+                    l => l.productId === remoteItem.productId && (l.variantId || undefined) === (remoteItem.variantId || undefined)
+                  );
+                  return {
+                    productId: remoteItem.productId,
+                    variantId: remoteItem.variantId || undefined,
+                    quantity: remoteItem.quantity || 1,
+                    product: liveProd || remoteItem.product || localMatch?.product || null
+                  };
+                }).filter((item: any) => item.product !== null);
 
-              const hasChanged =
-                hydratedCart.length !== localCart.length ||
-                hydratedCart.some((h: any, idx: number) => {
-                  const l = localCart[idx];
-                  return !l || l.productId !== h.productId || (l.variantId || undefined) !== (h.variantId || undefined) || l.quantity !== h.quantity;
-                });
+                const hasChanged =
+                  hydratedCart.length !== localCart.length ||
+                  hydratedCart.some((h: any, idx: number) => {
+                    const l = localCart[idx];
+                    return !l || l.productId !== h.productId || (l.variantId || undefined) !== (h.variantId || undefined) || l.quantity !== h.quantity;
+                  });
 
-              if (hasChanged) {
-                useCartStore.getState().setItems(hydratedCart as CartItem[]);
+                if (hasChanged) {
+                  useCartStore.getState().setItems(hydratedCart as CartItem[]);
+                }
               }
-            } else {
+            } else if (pendingCartSyncCount === 0) {
               const currentCart = useCartStore.getState().items;
               if (currentCart.length > 0) {
                 try {
@@ -200,6 +203,7 @@ interface CartState {
 }
 
 let currentUid: string | null = localStorage.getItem("viba_last_uid");
+let pendingCartSyncCount = 0;
 const getCartKey = () => currentUid ? `viba_cart_${currentUid}` : "viba_cart_guest";
 
 const syncCartToFirebase = (items: CartItem[]) => {
@@ -259,15 +263,21 @@ const syncCartToFirebase = (items: CartItem[]) => {
       } : null
     }));
     const payload = JSON.parse(JSON.stringify(cleanItems));
-    setDoc(userRef, { cart: payload }, { merge: true }).catch(err => {
-      console.error("Failed to sync cart to Firebase:", err);
-    });
+    pendingCartSyncCount += 1;
+    setDoc(userRef, { cart: payload }, { merge: true })
+      .catch(err => {
+        console.error("Failed to sync cart to Firebase:", err);
+      })
+      .finally(() => {
+        pendingCartSyncCount = Math.max(0, pendingCartSyncCount - 1);
+      });
   }
 };
 
 export const useCartStore = create<CartState>((set, get) => ({
   items: JSON.parse(localStorage.getItem(getCartKey()) || "[]"),
   setUid: (uid) => {
+    if (currentUid === uid) return;
     currentUid = uid;
     if (uid) {
       localStorage.setItem("viba_last_uid", uid);
@@ -352,7 +362,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     syncCartToFirebase([]);
   },
   syncWithProducts: (products) => {
-    if (!products) return;
+    if (!products || products.length === 0) return;
     const currentItems = get().items;
     if (currentItems.length === 0) return;
 

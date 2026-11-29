@@ -88,7 +88,7 @@ export default function Navbar() {
 
   useEffect(() => {
     initLocation();
-  }, [user]);
+  }, [user?.uid, user?.addresses?.length]);
   const location = useLocation();
 
   // Determine the currently active top-level category from the URL pathname (Strict Single Selection)
@@ -142,7 +142,7 @@ export default function Navbar() {
       handleFirestoreError(error, OperationType.LIST, 'user_notifications', false);
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [user?.uid]);
 
   const markNotificationAsRead = async (id: string) => {
     try {

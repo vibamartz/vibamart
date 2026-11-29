@@ -174,6 +174,11 @@ export default function RewardProducts() {
     e.preventDefault();
     e.stopPropagation();
 
+    if (cartItems.some(i => i.productId === product.id)) {
+      navigate('/cart');
+      return;
+    }
+
     if (product.stock <= 0 || product.inStock === false || product.status === 'out_of_stock' || product.status === 'inactive') {
       toast.error('This item is currently Out of Stock.');
       return;
@@ -182,12 +187,8 @@ export default function RewardProducts() {
     const res = addItem(product, 1);
     if (res.success) {
       toast.success(`"${product.name}" added to cart!`);
-    } else {
-      if (res.exists) {
-        toast.error('Product already in your cart.');
-      } else {
-        toast.error('Could not add to cart. Stock limit reached.');
-      }
+    } else if (!res.exists) {
+      toast.error('Could not add to cart. Stock limit reached.');
     }
   };
 
@@ -435,7 +436,7 @@ export default function RewardProducts() {
                       }`}
                   >
                     <ShoppingCart className="w-3.5 h-3.5" />
-                    {isOutOfStock ? 'Unavailable' : isInCart ? 'In Cart' : 'Add to Cart'}
+                    {isOutOfStock ? 'Unavailable' : isInCart ? 'Go to Cart' : 'Add to Cart'}
                   </button>
 
                   <button

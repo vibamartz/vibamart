@@ -29,10 +29,13 @@ export default function MobileProfileScreen() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isEditingProfile) return;
     setEditedName(user.displayName || '');
     setEditedPhone(user.phone || '');
+  }, [user?.uid, user?.displayName, user?.phone, isEditingProfile]);
 
+  useEffect(() => {
+    if (!user?.uid) return;
     const fetchOrdersCount = async () => {
       try {
         const q = query(collection(db, 'orders'), where('customerId', '==', user.uid));
@@ -44,7 +47,7 @@ export default function MobileProfileScreen() {
     };
 
     fetchOrdersCount();
-  }, [user]);
+  }, [user?.uid]);
 
   const handleSaveProfile = async () => {
     if (!user) return;

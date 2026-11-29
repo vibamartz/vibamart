@@ -29,6 +29,8 @@ function MobileWishlistSection() {
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
+  const wishlistKey = (user?.wishlist || []).join(',');
+
   useEffect(() => {
     if (!user?.wishlist || user.wishlist.length === 0) {
       setProducts([]);
@@ -55,7 +57,7 @@ function MobileWishlistSection() {
       setLoading(false);
     });
     return () => unsubscribe();
-  }, [user?.wishlist]);
+  }, [wishlistKey]);
 
   return (
     <div className="py-3 border-t border-gray-200/60 space-y-3">
@@ -107,7 +109,7 @@ function MobileWishlistSection() {
                   className={`w-full py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-colors ${isInCart ? 'bg-blue-50 text-blue-800 border border-blue-200' : 'bg-emerald-600 text-white shadow-xs'
                     }`}
                 >
-                  {isInCart ? 'In Cart' : 'Add to Cart'}
+                  {isInCart ? 'Go to Cart' : 'Add to Cart'}
                 </button>
               </div>
             );

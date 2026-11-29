@@ -423,7 +423,7 @@ function AdminDashboardContent() {
       setLoadingOrders(false);
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [user?.uid, user?.role]);
 
   // Live Firebase listener for admin notifications
   useEffect(() => {
@@ -467,14 +467,14 @@ function AdminDashboardContent() {
       handleFirestoreError(error, OperationType.LIST, 'notifications', false);
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [user?.uid, user?.role]);
 
   // Automated backend database cleanup invocation on admin login/mount
   useEffect(() => {
     if (user?.role === 'admin' || user?.role === 'super_admin') {
       fetch('/api/admin/notifications/cleanup', { method: 'POST' }).catch(() => { });
     }
-  }, [user]);
+  }, [user?.uid, user?.role]);
 
   // Track the last unread notifications count to play audio
   const lastUnreadCountRef = useRef(0);
@@ -648,7 +648,7 @@ function AdminDashboardContent() {
       setLoadingReturns(false);
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [user?.uid, user?.role]);
 
   // Show login popup for pending orders
   useEffect(() => {
