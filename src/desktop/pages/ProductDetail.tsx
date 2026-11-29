@@ -482,7 +482,12 @@ export default function ProductDetail() {
   const totalPrice = basePrice + (currentVariant?.extraPrice || 0);
   const originalPrice = currentVariant?.mrp || product.mrp || product.price;
   const discountPercentage = originalPrice > totalPrice ? Math.round(((originalPrice - totalPrice) / originalPrice) * 100) : 0;
-  const isInCart = items.some(item => item.productId === product.id && (item.variantId || undefined) === (selectedVariant || undefined));
+  const isInCart = items.some(item =>
+    item.productId === product.id &&
+    (activeVariants.length > 0
+      ? (item.variantId || undefined) === (selectedVariant || undefined)
+      : true)
+  );
   const currentStock = currentVariant ? (currentVariant.stock ?? 0) : product.stock;
 
   const validateVariantSelection = (): boolean => {
@@ -523,7 +528,6 @@ export default function ProductDetail() {
     const result = addItem(product, 1, selectedVariant);
     if (result.success) {
       toast.success('Product added to cart successfully.');
-      navigate('/cart');
     } else if (result.exists) {
       navigate('/cart');
     } else if (result.limitReached) {

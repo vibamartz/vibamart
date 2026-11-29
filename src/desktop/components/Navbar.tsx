@@ -1057,7 +1057,10 @@ export default function Navbar() {
                     cat.id === currentActiveCategorySlug ||
                     cat.slug === currentActiveCategorySlug ||
                     ('seoSlug' in cat && (cat as any).seoSlug === currentActiveCategorySlug) ||
-                    catSlug === currentActiveCategorySlug
+                    catSlug === currentActiveCategorySlug ||
+                    (cat.name && cat.name.toLowerCase() === currentActiveCategorySlug.toLowerCase()) ||
+                    (cat.name && createSlug(cat.name) === currentActiveCategorySlug) ||
+                    (currentActiveCategorySlug.toLowerCase().startsWith('furnitur') && (cat.id === '9' || cat.slug === 'furniture' || cat.name?.toLowerCase().includes('furnitur')))
                   ))
                 )
               );

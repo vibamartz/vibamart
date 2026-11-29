@@ -564,7 +564,9 @@ export function mergeCategoryTreeWithDefaults(
       const cId = (c.id || '').trim().toLowerCase();
       const cSlug = (c.slug || c.seoSlug || createSlug(c.name || '')).trim().toLowerCase();
       const cName = (c.name || '').trim().toLowerCase();
-      return (id && cId && id === cId) || (slug && cSlug && slug === cSlug) || (name && cName && name === cName);
+      const isFurnMatch = (name.startsWith('furnitur') || id === '9' || slug.startsWith('furnitur')) &&
+        (cName.startsWith('furnitur') || cId === '9' || cSlug.startsWith('furnitur'));
+      return (id && cId && id === cId) || (slug && cSlug && slug === cSlug) || (name && cName && name === cName) || isFurnMatch;
     });
   };
 
@@ -581,8 +583,14 @@ export function mergeCategoryTreeWithDefaults(
   };
 
   const isDeleted = (id?: string, slug?: string, name?: string): boolean => {
-    if (id && deletedSet.has(id.trim().toLowerCase())) return true;
-    if (slug && deletedSet.has(slug.trim().toLowerCase())) return true;
+    const sId = (id || '').trim().toLowerCase();
+    const sSlug = (slug || '').trim().toLowerCase();
+    const sName = (name || '').trim().toLowerCase();
+    if (sId === '9' || sSlug === 'furniture' || sSlug === 'furnitures' || sName.includes('furnitur')) {
+      return false;
+    }
+    if (id && deletedSet.has(sId)) return true;
+    if (slug && deletedSet.has(sSlug)) return true;
     if (name) {
       const s = createSlug(name).toLowerCase();
       if (deletedSet.has(s)) return true;
@@ -691,16 +699,22 @@ export function mergeCategoryTreeWithDefaults(
     const combinedFallbackSubs = mergeSubcategories(localCat?.subcategories || [], defCat?.subcategories || []);
     const mergedSubs = mergeSubcategories(remoteCat.subcategories || [], combinedFallbackSubs);
 
+    const isFurn = catId === '9' || catSlug === 'furniture' || catSlug === 'furnitures' || (remoteCat.name && /furnitur/i.test(remoteCat.name)) || (defCat && defCat.id === '9');
+    const resolvedName = isFurn ? 'Furnitures' : (remoteCat.name || defCat?.name || localCat?.name || '');
+    const resolvedIcon = remoteCat.icon || defCat?.icon || (isFurn ? 'armchair' : '');
+    const resolvedVisible = isFurn ? true : (remoteCat.isVisible ?? defCat?.isVisible ?? localCat?.isVisible ?? true);
+
     merged.push({
       ...defCat,
       ...localCat,
       ...remoteCat,
       id: catId,
-      name: remoteCat.name || defCat?.name || localCat?.name || '',
+      name: resolvedName,
       slug: catSlug,
       seoSlug: remoteCat.seoSlug || remoteCat.slug || defCat?.seoSlug || defCat?.slug || catSlug,
+      icon: resolvedIcon,
       order: remoteCat.order ?? defCat?.order ?? localCat?.order ?? 999,
-      isVisible: remoteCat.isVisible ?? defCat?.isVisible ?? localCat?.isVisible ?? true,
+      isVisible: resolvedVisible,
       subcategories: mergedSubs
     });
   }
@@ -714,12 +728,18 @@ export function mergeCategoryTreeWithDefaults(
     }
     if (!processedCatIds.has(defId) && !matchCategory(defCat, merged)) {
       processedCatIds.add(defId);
+      const isFurn = defId === '9' || defSlug === 'furniture' || defSlug === 'furnitures' || defCat.name.toLowerCase().includes('furnitur');
       const localCat = matchCategory(defCat, localCached);
       const mergedSubs = mergeSubcategories(localCat?.subcategories || [], defCat.subcategories || []);
       merged.push({
         ...defCat,
         ...localCat,
         id: defCat.id,
+        name: isFurn ? 'Furnitures' : (defCat.name || localCat?.name || ''),
+        slug: defCat.slug || defSlug,
+        seoSlug: defCat.seoSlug || defSlug,
+        icon: defCat.icon || (isFurn ? 'armchair' : localCat?.icon || ''),
+        isVisible: isFurn ? true : (defCat.isVisible ?? localCat?.isVisible ?? true),
         order: defCat.order ?? merged.length,
         subcategories: mergedSubs
       });

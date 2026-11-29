@@ -488,9 +488,10 @@ export const CATEGORIES: Category[] = [
     id: '9',
     slug: 'furniture',
     seoSlug: 'furniture',
-    name: 'Furniture',
+    name: 'Furnitures',
     image: undefined,
     icon: 'armchair',
+    isVisible: true,
     subcategories: []
   },
 ];

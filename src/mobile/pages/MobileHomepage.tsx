@@ -144,7 +144,15 @@ export default function MobileHomepage() {
 
   const activeCategoryObj = useMemo(() => {
     if (activeCategorySlug === 'for-you') return null;
-    return CATEGORIES.find(c => c.id === activeCategorySlug || c.slug === activeCategorySlug || c.seoSlug === activeCategorySlug || getCategorySlug(c) === activeCategorySlug) || null;
+    return CATEGORIES.find(c =>
+      c.id === activeCategorySlug ||
+      c.slug === activeCategorySlug ||
+      c.seoSlug === activeCategorySlug ||
+      getCategorySlug(c) === activeCategorySlug ||
+      createSlug(c.name) === activeCategorySlug ||
+      (c.name && c.name.toLowerCase() === activeCategorySlug.toLowerCase()) ||
+      (activeCategorySlug.toLowerCase().startsWith('furnitur') && (c.id === '9' || c.slug === 'furniture' || c.name?.toLowerCase().includes('furnitur')))
+    ) || null;
   }, [activeCategorySlug, CATEGORIES]);
 
   const [selectedSubCatId, setSelectedSubCatId] = useState<string | null>(null);
@@ -189,13 +197,15 @@ export default function MobileHomepage() {
   // Dynamic Nav Categories list from database
   const navCategoriesList = useMemo(() => {
     const forYouTab = { id: 'for-you', name: 'For You', slug: 'for-you' };
-    const dbCats = CATEGORIES.map(c => ({
-      id: c.id,
-      name: c.name,
-      slug: getCategorySlug(c) || c.slug || c.id,
-      image: c.image,
-      icon: c.icon
-    }));
+    const dbCats = CATEGORIES
+      .filter(c => c.id !== 'all-deals' && (c.isVisible ?? true))
+      .map(c => ({
+        id: c.id,
+        name: c.name,
+        slug: getCategorySlug(c) || c.slug || c.id,
+        image: c.image,
+        icon: c.icon
+      }));
     return [forYouTab, ...dbCats];
   }, [CATEGORIES]);
 
@@ -768,7 +778,15 @@ export default function MobileHomepage() {
                 const catSlug = getCategorySlug(cat);
                 const isSelected = activeCategorySlug === 'for-you'
                   ? (cat.id === 'for-you' || cat.slug === 'for-you')
-                  : (cat.id === activeCategorySlug || cat.slug === activeCategorySlug || catSlug === activeCategorySlug || activeCategoryObj?.id === cat.id);
+                  : (
+                    cat.id === activeCategorySlug ||
+                    cat.slug === activeCategorySlug ||
+                    catSlug === activeCategorySlug ||
+                    activeCategoryObj?.id === cat.id ||
+                    (cat.name && cat.name.toLowerCase() === activeCategorySlug.toLowerCase()) ||
+                    (cat.name && createSlug(cat.name) === activeCategorySlug) ||
+                    (activeCategorySlug.toLowerCase().startsWith('furnitur') && (cat.id === '9' || cat.slug === 'furniture' || cat.name?.toLowerCase().includes('furnitur')))
+                  );
 
                 return (
                   <button

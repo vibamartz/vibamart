@@ -213,7 +213,12 @@ export default function MobileProductDetailScreen() {
   const productId = product?.id || targetSlugOrId || '';
 
   // Check if item is already in cart
-  const isInCart = cartItems.some(i => i.productId === productId && (i.variantId || undefined) === (selectedVariantId || undefined));
+  const isInCart = cartItems.some(i =>
+    i.productId === productId &&
+    (activeVariants.length > 0
+      ? (i.variantId || undefined) === (selectedVariantId || undefined)
+      : true)
+  );
 
   // Always scroll to top when opening a new product
   useEffect(() => {
@@ -442,7 +447,6 @@ export default function MobileProductDetailScreen() {
     const result = addItem(product, 1, selectedVariantId);
     if (result.success) {
       toast.success("Product added to cart successfully.");
-      navigate('/cart');
     } else if (result.exists) {
       navigate('/cart');
     } else if (result.limitReached) {

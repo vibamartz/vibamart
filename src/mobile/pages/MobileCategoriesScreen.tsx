@@ -60,14 +60,18 @@ export default function MobileCategoriesScreen() {
     };
   }, []);
 
-  // When activeCategoryId is null (page load, no click yet) always show categories[0].
+  const visibleCategories = useMemo(() => {
+    return categories.filter(c => c.id !== 'all-deals' && (c.isVisible ?? true));
+  }, [categories]);
+
+  // When activeCategoryId is null (page load, no click yet) always show visibleCategories[0].
   // After a click it holds the exact chosen id — no effect can override it.
   const selectedCategory = useMemo(() => {
     if (activeCategoryId) {
-      return categories.find(c => c.id === activeCategoryId) ?? categories[0];
+      return visibleCategories.find(c => c.id === activeCategoryId || c.slug === activeCategoryId || createSlug(c.name) === activeCategoryId) ?? visibleCategories[0];
     }
-    return categories[0];
-  }, [categories, activeCategoryId]);
+    return visibleCategories[0];
+  }, [visibleCategories, activeCategoryId]);
 
   const categoryBanners = useMemo(() => {
     if (!selectedCategory) return [];
@@ -203,7 +207,7 @@ export default function MobileCategoriesScreen() {
       <div className="flex-1 flex overflow-hidden min-h-0">
         {/* Left Sidebar (Categories with Unified Logo Style) */}
         <div className="w-22 sm:w-24 bg-white border-r border-yellow-100/80 overflow-y-auto overscroll-contain hide-scrollbar py-2 pb-6 space-y-1 shrink-0 min-h-0">
-          {categories.map((cat) => {
+          {visibleCategories.map((cat) => {
             const isActive = cat.id === selectedCategory?.id;
             return (
               <motion.button
@@ -414,7 +418,7 @@ export default function MobileCategoriesScreen() {
                                   }`}
                               >
                                 {isInCart ? <Check className="w-3 h-3 text-emerald-600" /> : <ShoppingCart className="w-3 h-3" />}
-                                {isInCart ? 'In Cart' : 'Add to Cart'}
+                                {isInCart ? 'Go to Cart' : 'Add to Cart'}
                               </button>
                             </div>
                           </motion.div>

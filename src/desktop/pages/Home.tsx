@@ -88,7 +88,15 @@ export default function Home() {
 
   const activeCategoryObj = useMemo(() => {
     if (activeCategorySlug === 'for-you') return null;
-    return CATEGORIES.find(c => c.id === activeCategorySlug || c.slug === activeCategorySlug || c.seoSlug === activeCategorySlug || getCategorySlug(c) === activeCategorySlug) || null;
+    return CATEGORIES.find(c =>
+      c.id === activeCategorySlug ||
+      c.slug === activeCategorySlug ||
+      c.seoSlug === activeCategorySlug ||
+      getCategorySlug(c) === activeCategorySlug ||
+      createSlug(c.name) === activeCategorySlug ||
+      (c.name && c.name.toLowerCase() === activeCategorySlug.toLowerCase()) ||
+      (activeCategorySlug.toLowerCase().startsWith('furnitur') && (c.id === '9' || c.slug === 'furniture' || c.name?.toLowerCase().includes('furnitur')))
+    ) || null;
   }, [activeCategorySlug, CATEGORIES]);
 
   // Reset subcategory selections when active category changes or main category is clicked (including when active)

@@ -106,7 +106,7 @@ function MobileWishlistSection() {
                   className={`w-full py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-colors ${isInCart ? 'bg-blue-50 text-blue-800 border border-blue-200' : 'bg-emerald-600 text-white shadow-xs'
                     }`}
                 >
-                  {isInCart ? 'In Cart' : 'Add to Cart'}
+                  {isInCart ? 'Go to Cart' : 'Add to Cart'}
                 </button>
               </div>
             );

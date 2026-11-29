@@ -434,7 +434,7 @@ export default function MobileRewardProductsScreen() {
                         }`}
                     >
                       <ShoppingCart className="w-3 h-3" />
-                      {isOutOfStock ? 'Unavailable' : isInCart ? 'In Cart' : 'Add to Cart'}
+                      {isOutOfStock ? 'Unavailable' : isInCart ? 'Go to Cart' : 'Add to Cart'}
                     </button>
 
                     <button

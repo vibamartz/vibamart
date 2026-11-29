@@ -162,7 +162,8 @@ export default function ProductList() {
         c.slug === rawCat || 
         c.seoSlug === rawCat || 
         createSlug(c.name) === rawCat ||
-        (c.name && c.name.toLowerCase() === rawCat.toLowerCase())
+        (c.name && c.name.toLowerCase() === rawCat.toLowerCase()) ||
+        (rawCat.toLowerCase().startsWith('furnitur') && (c.id === '9' || c.slug === 'furniture' || c.name?.toLowerCase().includes('furnitur')))
       )
     ) || null;
   }, [rawCat, CATEGORIES]);

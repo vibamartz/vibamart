@@ -81,9 +81,21 @@ function getHierarchyIndex(categories: Category[]): HierarchyIndex {
         addIdentifier(catName, catNode);
         addIdentifier(createSlug(catName), catNode);
       }
+      if (catId === '9' || catSlug === 'furniture' || catSlug === 'furnitures' || catName.toLowerCase().includes('furnitur')) {
+        addIdentifier('9', catNode);
+        addIdentifier('furniture', catNode);
+        addIdentifier('furnitures', catNode);
+        addIdentifier('Furniture', catNode);
+        addIdentifier('Furnitures', catNode);
+      }
 
       nodesById.set(normalizeStr(catId), catNode);
       if (catSlug) nodesById.set(normalizeStr(catSlug), catNode);
+      if (catId === '9' || catSlug === 'furniture' || catSlug === 'furnitures' || catName.toLowerCase().includes('furnitur')) {
+        nodesById.set('9', catNode);
+        nodesById.set('furniture', catNode);
+        nodesById.set('furnitures', catNode);
+      }
       rootCategories.push(catNode);
 
       // Subcategories (Level 2)
@@ -527,6 +539,9 @@ export function isProductAssignedToCategory(
     }
 
     // Direct ID fallback check
+    if (targetCatLower === 'furniture' || targetCatLower === 'furnitures' || targetCatLower === '9') {
+      return pCatIds.has('furniture') || pCatIds.has('furnitures') || pCatIds.has('9');
+    }
     return pCatIds.has(targetCatLower);
   }
 
