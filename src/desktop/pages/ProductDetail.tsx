@@ -858,11 +858,6 @@ export default function ProductDetail() {
                     >
                       <ChevronRight className="w-5 h-5" />
                     </button>
-
-                    {/* Image Counter Indicator */}
-                    <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 px-2.5 py-0.5 rounded-full bg-black/50 backdrop-blur-xs text-[11px] font-bold text-white tracking-wider pointer-events-none">
-                      {safeSelectedImage + 1} / {currentDisplayList.length}
-                    </div>
                   </>
                 )}
 
@@ -1300,13 +1295,6 @@ export default function ProductDetail() {
                 alt={product.name}
                 className="max-h-[85vh] max-w-[90vw] object-contain rounded-xl bg-white select-none"
               />
-
-              {/* Image Counter in Modal */}
-              {currentDisplayList.length > 1 && (
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-gray-900/80 backdrop-blur-xs text-xs font-semibold text-white tracking-wider shadow-sm">
-                  {safeSelectedImage + 1} / {currentDisplayList.length}
-                </div>
-              )}
             </motion.div>
 
             {/* Next Button in Modal (Desktop only) */}

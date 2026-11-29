@@ -825,13 +825,6 @@ export default function MobileProductDetailScreen() {
             ))}
           </div>
 
-          {/* Image Counter Badge if multiple images */}
-          {images.length > 1 && (
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 px-2.5 py-0.5 rounded-full bg-black/50 backdrop-blur-xs text-[11px] font-bold text-white tracking-wider pointer-events-none">
-              {safeActiveImageIndex + 1} / {images.length}
-            </div>
-          )}
-
           <div className="absolute top-3 right-3 flex flex-col gap-2 z-10 pointer-events-auto">
             <button
               onClick={(e) => {
@@ -1160,13 +1153,6 @@ export default function MobileProductDetailScreen() {
                 alt={product.name}
                 className="max-h-[85vh] max-w-[92vw] object-contain rounded-xl bg-white select-none"
               />
-
-              {/* Image Counter in Modal */}
-              {images.length > 1 && (
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-gray-900/80 backdrop-blur-xs text-xs font-semibold text-white tracking-wider shadow-sm">
-                  {safeActiveImageIndex + 1} / {images.length}
-                </div>
-              )}
             </motion.div>
           </motion.div>
         )}
