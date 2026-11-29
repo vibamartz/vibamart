@@ -14,7 +14,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import Logo from './Logo';
 import CameraSearchModal from './CameraSearchModal';
 import LocationPickerModal from './LocationPickerModal';
-import { getCategorySlug, getProductSlug } from '../../shared/utilities/slug';
+import { getCategorySlug, getProductSlug, createSlug } from '../../shared/utilities/slug';
 import CategoryLogo, { renderCategoryFallbackIcon } from '../../shared/components/CategoryLogo';
 import toast from 'react-hot-toast';
 import CustomerNotificationPreferencesModal from '../../shared/components/CustomerNotificationPreferencesModal';

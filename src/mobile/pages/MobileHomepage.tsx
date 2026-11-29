@@ -16,7 +16,7 @@ import { db, handleFirestoreError, OperationType } from '../../backend/firebase/
 import { Product, Banner } from '../../shared/types';
 import { useCategoryStore, useSettingsStore, useAuthStore, useCartStore, useRewardsStore } from '../../backend/store';
 import { useLocationStore, formatHeaderAddress } from '../../shared/utilities/useLocationStore';
-import { getProductSlug, getCategorySlug, getSubcategorySlug, getBannerSlug } from '../../shared/utilities/slug';
+import { getProductSlug, getCategorySlug, getSubcategorySlug, getBannerSlug, createSlug } from '../../shared/utilities/slug';
 import { getRewardProductIds, filterOutRewardProducts } from '../../shared/utilities/rewardUtils';
 import toast from 'react-hot-toast';
 import PermissionPromptModal from '../../shared/components/PermissionPromptModal';

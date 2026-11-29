@@ -4,7 +4,7 @@ import { collection, query, onSnapshot, orderBy } from 'firebase/firestore';
 import { db } from '../../backend/firebase/firebase';
 import { Product, SubCategory, Banner } from '../../shared/types';
 import { useCategoryStore, useCartStore } from '../../backend/store';
-import { getCategorySlug, getSubcategorySlug, getProductSlug } from '../../shared/utilities/slug';
+import { getCategorySlug, getSubcategorySlug, getProductSlug, createSlug } from '../../shared/utilities/slug';
 import { getRewardProductIds, filterOutRewardProducts } from '../../shared/utilities/rewardUtils';
 import { Grid, ArrowRight, Layers, Star, RefreshCw, ShoppingCart, Check, Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
