@@ -350,7 +350,7 @@ export default function MobileWishlistScreen() {
                     }`}
                   >
                     <ShoppingCart className="w-3 h-3" />
-                    {isInCart ? 'Go to Cart' : 'Add to Cart'}
+                    {isInCart ? 'In Cart' : 'Add'}
                   </button>
 
                   <button

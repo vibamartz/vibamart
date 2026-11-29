@@ -418,7 +418,7 @@ export default function MobileCategoriesScreen() {
                                   }`}
                               >
                                 {isInCart ? <Check className="w-3 h-3 text-emerald-600" /> : <ShoppingCart className="w-3 h-3" />}
-                                {isInCart ? 'Go to Cart' : 'Add to Cart'}
+                                {isInCart ? 'In Cart' : 'Add to Cart'}
                               </button>
                             </div>
                           </motion.div>

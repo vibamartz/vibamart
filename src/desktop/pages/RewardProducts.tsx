@@ -433,7 +433,7 @@ export default function RewardProducts() {
                       }`}
                   >
                     <ShoppingCart className="w-3.5 h-3.5" />
-                    {isOutOfStock ? 'Unavailable' : isInCart ? 'Go to Cart' : 'Add to Cart'}
+                    {isOutOfStock ? 'Unavailable' : isInCart ? 'In Cart' : 'Add to Cart'}
                   </button>
 
                   <button

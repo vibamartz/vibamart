@@ -353,7 +353,7 @@ export default function Wishlist() {
                           }`}
                       >
                         <ShoppingCart className="w-4 h-4" />
-                        {isInCart ? 'Go to Cart' : 'Add to Cart'}
+                        {isInCart ? 'In Cart' : 'Add to Cart'}
                       </button>
 
                       <button
