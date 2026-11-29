@@ -21,7 +21,7 @@ import { getRewardProductIds, filterOutRewardProducts } from '../../shared/utili
 import toast from 'react-hot-toast';
 
 import CategoryLogo, { Lipstick, renderCategoryFallbackIcon } from '../../shared/components/CategoryLogo';
-import { fetchRecentlyViewedProducts } from '../../shared/utilities/recentlyViewedUtils';
+import { getRecentlyViewedIds } from '../../shared/utilities/recentlyViewedUtils';
 import { isProductAssignedToCategory } from '../../shared/utilities/productCategoryFilter';
 import CashbackScheduleSection from '../../shared/components/CashbackScheduleSection';
 import VisualNestedSubcategoriesSection from '../../shared/components/VisualNestedSubcategoriesSection';
@@ -46,22 +46,33 @@ export default function Home() {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentSlide, setCurrentSlide] = useState(0);
-  const [recentlyViewedProds, setRecentlyViewedProds] = useState<Product[]>([]);
+  const [recentViewedIds, setRecentViewedIds] = useState<string[]>(() => getRecentlyViewedIds());
 
   useEffect(() => {
-    let isMounted = true;
-    const loadRecent = async () => {
-      const recent = await fetchRecentlyViewedProducts('', 8);
-      if (isMounted) setRecentlyViewedProds(recent);
-    };
-    loadRecent();
-    const handleUpdate = () => loadRecent();
+    const handleUpdate = () => setRecentViewedIds(getRecentlyViewedIds());
     window.addEventListener('viba_recently_viewed_updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
     return () => {
-      isMounted = false;
       window.removeEventListener('viba_recently_viewed_updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
     };
   }, []);
+
+  const recentlyViewedProds = useMemo(() => {
+    if (!recentViewedIds.length || !products.length) return [];
+    const targetIds = recentViewedIds.slice(0, 12);
+    const matched = products.filter(p => {
+      if (p.status === 'inactive' || p.isVisible === false) return false;
+      const code = (p as any).productCode;
+      return targetIds.includes(p.id) || (code && targetIds.includes(code));
+    });
+    matched.sort((a, b) => {
+      const idxA = targetIds.indexOf(a.id);
+      const idxB = targetIds.indexOf(b.id);
+      return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
+    });
+    return matched.slice(0, 8);
+  }, [recentViewedIds, products]);
 
   const userName = user?.displayName
     ? user.displayName.split(' ')[0]

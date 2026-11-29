@@ -413,9 +413,40 @@ export default function MobileProductListScreen() {
     return Array.from(brands);
   }, [products, selectedCategory, baseCatId, categories, visualNestedItems]);
 
+  // Keep searchResults synchronized in real-time when catalog products change
+  const syncedSearchResults = useMemo(() => {
+    if (searchResults === null) return null;
+    if (products.length === 0) return searchResults;
+    const liveMap = new Map(products.map(p => [p.id, p]));
+    return searchResults
+      .map(p => liveMap.get(p.id))
+      .filter((p): p is Product => Boolean(p && p.status !== 'inactive' && p.isVisible !== false));
+  }, [searchResults, products]);
+
+  useEffect(() => {
+    if (!querySearch || !searchCompleted || products.length === 0) return;
+    let isCurrent = true;
+    const noAutoCorrectParam = searchParams.get('noAutoCorrect') === '1' || searchParams.get('noAutoCorrect') === 'true';
+    const timer = setTimeout(() => {
+      searchApiClient.search({
+        q: querySearch,
+        limit: 100,
+        noAutoCorrect: noAutoCorrectParam
+      }).then(res => {
+        if (isCurrent) {
+          setSearchResults(res.products || []);
+        }
+      }).catch(() => {});
+    }, 300);
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [products, querySearch, searchParams, searchCompleted]);
+
   // Filter and Sort products according to 3-tier hierarchy (Requirement 4, 5, 6, 9)
   const filteredProducts = useMemo(() => {
-    const baseSource = searchResults !== null ? searchResults : products;
+    const baseSource = syncedSearchResults !== null ? syncedSearchResults : products;
     const filtered = baseSource.filter(product => {
       if (product.status === 'inactive') return false;
 
@@ -426,7 +457,7 @@ export default function MobileProductListScreen() {
       }
 
       // Query Search (Executed locally as fallback only when server searchResults is not loaded)
-      if (querySearch && searchResults === null) {
+      if (querySearch && syncedSearchResults === null) {
         const q = querySearch.trim().toLowerCase();
         const terms = q.split(/\s+/).filter(Boolean);
         if (terms.length > 0) {
@@ -530,7 +561,7 @@ export default function MobileProductListScreen() {
       return shuffleArray(filtered);
     }
     return filtered;
-  }, [products, searchResults, querySearch, isSearchQuery, selectedCategory, currentCategoryObj, selectedSubCategory, currentSubCategoryObj, selectedNestedSubCategory, currentNestedSubCategoryObj, selectedBrand, baseCatId, baseSubId, baseNestedId, baseBrand, matchedBanner, maxPrice, minRating, minDiscount, inStockOnly, sortBy, categories, visualNestedItems]);
+  }, [products, syncedSearchResults, querySearch, isSearchQuery, selectedCategory, currentCategoryObj, selectedSubCategory, currentSubCategoryObj, selectedNestedSubCategory, currentNestedSubCategoryObj, selectedBrand, baseCatId, baseSubId, baseNestedId, baseBrand, matchedBanner, maxPrice, minRating, minDiscount, inStockOnly, sortBy, categories, visualNestedItems]);
 
   useEffect(() => {
     if (!loading && querySearch && querySearch.trim().length > 0 && filteredProducts.length === 0) {

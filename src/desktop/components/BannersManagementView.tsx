@@ -41,9 +41,12 @@ export default function BannersManagementView() {
   const [dbProducts, setDbProducts] = useState<Product[]>([]);
 
   useEffect(() => {
-    getDocs(collection(db, 'products')).then(snap => {
+    const unsubscribe = onSnapshot(collection(db, 'products'), (snap) => {
       setDbProducts(snap.docs.map(d => ({ id: d.id, ...d.data() } as Product)));
-    }).catch(err => console.error("Error loading products for banner validation:", err));
+    }, (err) => {
+      console.error("Error listening to products for banner validation:", err);
+    });
+    return () => unsubscribe();
   }, []);
 
   // Modal State

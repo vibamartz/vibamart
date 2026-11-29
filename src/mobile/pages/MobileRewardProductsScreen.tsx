@@ -8,7 +8,7 @@ import {
 import { useRewardsStore, useCartStore, useAuthStore } from '../../backend/store';
 import { BrandCoupon, Product } from '../../shared/types';
 import { db } from '../../backend/firebase/firebase';
-import { collection, query, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, query, getDocs, doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { getValidBrandUrl } from '../../shared/utils/url';
 import { getRewardSlug, getProductSlug, createSlug } from '../../shared/utilities/slug';
 import { shareReward, updateOpenGraphTags } from '../../shared/utilities/shareUtils';
@@ -125,11 +125,10 @@ export default function MobileRewardProductsScreen() {
   useEffect(() => {
     if (!rewardCard) return;
 
-    const fetchAssignedProducts = async () => {
-      setLoading(true);
+    setLoading(true);
+    const prodColRef = collection(db, 'products');
+    const unsubscribe = onSnapshot(prodColRef, (snap) => {
       try {
-        const prodColRef = collection(db, 'products');
-        const snap = await getDocs(query(prodColRef));
         const allProds = snap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
 
         let resultProds: Product[] = [];
@@ -157,13 +156,16 @@ export default function MobileRewardProductsScreen() {
 
         setProducts(resultProds);
       } catch (err) {
-        console.error("Error fetching reward products:", err);
+        console.error("Error processing reward products:", err);
       } finally {
         setLoading(false);
       }
-    };
+    }, (err) => {
+      console.error("Error listening to reward products:", err);
+      setLoading(false);
+    });
 
-    fetchAssignedProducts();
+    return () => unsubscribe();
   }, [rewardCard]);
 
   const handleAddToCart = (product: Product, e: React.MouseEvent) => {

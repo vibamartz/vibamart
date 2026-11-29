@@ -54,33 +54,33 @@ export default function MobileOrderDetailsScreen() {
 
   const [refundReason, setRefundReason] = useState('Order Cancelled/Returned');
 
-  // Fetch Order
+  // Fetch Order in real-time
   useEffect(() => {
     if (!orderId) return;
     setLoading(true);
     setFetchError(false);
 
-    const fetchOrder = async () => {
-      try {
-        const docRef = doc(db, 'orders', orderId);
-        const snap = await getDoc(docRef);
-        if (snap.exists()) {
-          const ordData = { id: snap.id, ...snap.data() } as Order;
-          setOrder(ordData);
-          setSelectedReturnProducts(ordData.items?.map(i => i.productId) || []);
-        } else {
-          toast.error("Order not found");
-          navigate('/orders');
-        }
-      } catch (err) {
-        console.error("Error fetching order:", err);
-        setFetchError(true);
-      } finally {
-        setLoading(false);
+    const docRef = doc(db, 'orders', orderId);
+    const unsubscribe = onSnapshot(docRef, (snap) => {
+      if (snap.exists()) {
+        const ordData = { id: snap.id, ...snap.data() } as Order;
+        setOrder(ordData);
+        setSelectedReturnProducts(prev =>
+          prev.length > 0 ? prev : (ordData.items?.map(i => i.productId) || [])
+        );
+        setFetchError(false);
+      } else {
+        toast.error("Order not found");
+        navigate('/orders');
       }
-    };
+      setLoading(false);
+    }, (err) => {
+      console.error("Error listening to order:", err);
+      setFetchError(true);
+      setLoading(false);
+    });
 
-    fetchOrder();
+    return () => unsubscribe();
   }, [orderId, navigate, retryTrigger]);
 
   // Listen to Firestore requests for this order

@@ -3,7 +3,7 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-route
 import { GlobalToastContainer } from './shared/components/toast';
 import { motion, AnimatePresence } from 'motion/react';
 import Logo from './desktop/components/Logo';
-import { useAuthStore, useCategoryStore, useSettingsStore, useFeatureStore, useRewardsStore, useVisualNestedSubcategoryStore } from './backend/store';
+import { useAuthStore, useCategoryStore, useSettingsStore, useFeatureStore, useRewardsStore, useVisualNestedSubcategoryStore, useProductStore, useInventoryBrandSectionStore } from './backend/store';
 import { useIsMobile } from './shared/utilities/useIsMobile';
 import { useDoubleBackToExit } from './shared/hooks/useDoubleBackToExit';
 import PermissionModal from './desktop/components/PermissionModal';
@@ -354,8 +354,10 @@ export default function App() {
 
   const reinitializeStores = () => {
     initAuth();
+    useProductStore.getState().initProducts();
     initCategories();
     useVisualNestedSubcategoryStore.getState().initVisualNestedSubcategories();
+    useInventoryBrandSectionStore.getState().initSections();
     initSettings();
     useFeatureStore.getState().initFeatures();
     useRewardsStore.getState().initRewards();

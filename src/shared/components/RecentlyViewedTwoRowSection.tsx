@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
 import { db } from '../../backend/firebase/firebase';
 import { Product } from '../../shared/types';
-import { fetchRecentlyViewedProducts } from '../../shared/utilities/recentlyViewedUtils';
+import { getRecentlyViewedIds } from '../../shared/utilities/recentlyViewedUtils';
 import { getRewardProductIds, filterOutRewardProducts } from '../../shared/utilities/rewardUtils';
 import { shuffleArray } from '../../shared/utilities/productShuffleUtils';
 import ProductCard from '../../desktop/components/ProductCard';
@@ -20,27 +20,21 @@ export default function RecentlyViewedTwoRowSection({
   isMobile = false,
   fallbackProducts = []
 }: RecentlyViewedTwoRowSectionProps) {
-  const [recentlyViewed, setRecentlyViewed] = useState<Product[]>([]);
-  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [recentIds, setRecentIds] = useState<string[]>(() => getRecentlyViewedIds());
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>(fallbackProducts || []);
   const [loading, setLoading] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
     let isMounted = true;
-    const loadRecent = async () => {
-      const recent = await fetchRecentlyViewedProducts('', 16);
-      if (isMounted) {
-        setRecentlyViewed(recent);
-        setLoading(false);
-      }
+    const handleUpdate = () => {
+      if (isMounted) setRecentIds(getRecentlyViewedIds());
     };
-
-    loadRecent();
-    const handleUpdate = () => loadRecent();
     window.addEventListener('viba_recently_viewed_updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
 
-    // Fetch catalog products to ensure fallback is always rich and both rows are filled
+    // Fetch catalog products in real-time
     const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(q, async (snapshot) => {
       if (!isMounted) return;
@@ -59,9 +53,34 @@ export default function RecentlyViewedTwoRowSection({
     return () => {
       isMounted = false;
       window.removeEventListener('viba_recently_viewed_updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
       unsubscribe();
     };
   }, []);
+
+  const recentlyViewed = useMemo(() => {
+    const source = catalogProducts.length > 0 ? catalogProducts : fallbackProducts;
+    if (!recentIds.length || !source.length) return [];
+    const targetIds = recentIds.slice(0, 12);
+    const matched = source.filter(p => {
+      if (p.status === 'inactive' || p.isVisible === false) return false;
+      const code = (p as any).productCode;
+      const slug = getProductSlug(p);
+      return targetIds.includes(p.id) || (code && targetIds.includes(code)) || (slug && targetIds.includes(slug));
+    });
+    matched.sort((a, b) => {
+      const getMinIdx = (p: Product) => {
+        const indices = [
+          targetIds.indexOf(p.id),
+          (p as any).productCode ? targetIds.indexOf((p as any).productCode) : -1,
+          targetIds.indexOf(getProductSlug(p))
+        ].filter(i => i !== -1);
+        return indices.length > 0 ? Math.min(...indices) : 999;
+      };
+      return getMinIdx(a) - getMinIdx(b);
+    });
+    return matched.slice(0, 16);
+  }, [recentIds, catalogProducts, fallbackProducts]);
 
   const displayProducts = useMemo(() => {
     const recentIds = new Set(recentlyViewed.map(p => p.id));

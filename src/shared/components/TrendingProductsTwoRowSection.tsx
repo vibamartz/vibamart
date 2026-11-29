@@ -77,8 +77,8 @@ export default function TrendingProductsTwoRowSection({
     const targetFilter = categorySlug || categoryId;
 
     const productMap = new Map<string, Product>();
-    (initialProducts || []).forEach(p => { if (p && p.id) productMap.set(p.id, p); });
-    products.forEach(p => { if (p && p.id && !productMap.has(p.id)) productMap.set(p.id, p); });
+    const liveSource = hasRichInitial ? (initialProducts || []) : (products.length > 0 ? products : (initialProducts || []));
+    liveSource.forEach(p => { if (p && p.id) productMap.set(p.id, p); });
     const allAvailable = Array.from(productMap.values());
 
     const sortByTrending = (a: Product, b: Product) => {

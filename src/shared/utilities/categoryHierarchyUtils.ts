@@ -276,19 +276,26 @@ export function findCategoryNodeByKey(nodes: FlatCategoryNode[], key: string): F
 import { CategoryHierarchyEngine, isTShirtTerm, isShirtTerm } from '../../backend/search/categoryHierarchy';
 export { CategoryHierarchyEngine, isTShirtTerm, isShirtTerm };
 
-const hierarchyEngineCache = new WeakMap<Category[], CategoryHierarchyEngine>();
+const hierarchyEngineCache = new WeakMap<Category[], WeakMap<VisualNestedSubcategory[], CategoryHierarchyEngine>>();
+const EMPTY_VISUAL_ITEMS: VisualNestedSubcategory[] = [];
 
 /**
- * Get or create cached CategoryHierarchyEngine for a category set.
+ * Get or create cached CategoryHierarchyEngine for a category set and visualItems set.
  */
 export function getOrCreateHierarchyEngine(
   categories: Category[],
-  visualItems: VisualNestedSubcategory[] = []
+  visualItems: VisualNestedSubcategory[] = EMPTY_VISUAL_ITEMS
 ): CategoryHierarchyEngine {
-  let engine = hierarchyEngineCache.get(categories);
+  const effectiveVisual = visualItems || EMPTY_VISUAL_ITEMS;
+  let visualMap = hierarchyEngineCache.get(categories);
+  if (!visualMap) {
+    visualMap = new WeakMap<VisualNestedSubcategory[], CategoryHierarchyEngine>();
+    hierarchyEngineCache.set(categories, visualMap);
+  }
+  let engine = visualMap.get(effectiveVisual);
   if (!engine) {
-    engine = new CategoryHierarchyEngine(categories, visualItems);
-    hierarchyEngineCache.set(categories, engine);
+    engine = new CategoryHierarchyEngine(categories, effectiveVisual);
+    visualMap.set(effectiveVisual, engine);
   }
   return engine;
 }
@@ -545,17 +552,6 @@ export function mergeCategoryTreeWithDefaults(
     }
   }
 
-  let localCached: Category[] = [];
-  if (typeof window !== 'undefined') {
-    try {
-      const cached = localStorage.getItem('viba_categories_cache') || localStorage.getItem('viba_cached_categories');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) localCached = parsed;
-      }
-    } catch {}
-  }
-
   const matchCategory = (cat: Partial<Category>, list: Category[]) => {
     const id = (cat.id || '').trim().toLowerCase();
     const slug = (cat.slug || cat.seoSlug || createSlug(cat.name || '')).trim().toLowerCase();
@@ -687,33 +683,30 @@ export function mergeCategoryTreeWithDefaults(
   for (const remoteCat of remoteCategories) {
     if (remoteCat.id === 'all-deals' || remoteCat.slug === 'all-deals') continue;
     const defCat = matchCategory(remoteCat, defaultList);
-    const localCat = matchCategory(remoteCat, localCached);
-    const catId = remoteCat.id || defCat?.id || localCat?.id || createSlug(remoteCat.name);
-    const catSlug = remoteCat.slug || defCat?.slug || localCat?.slug || createSlug(remoteCat.name || '');
+    const catId = remoteCat.id || defCat?.id || createSlug(remoteCat.name);
+    const catSlug = remoteCat.slug || defCat?.slug || createSlug(remoteCat.name || '');
 
     if (isDeleted(catId, catSlug, remoteCat.name)) {
       continue;
     }
     processedCatIds.add(catId.toLowerCase());
 
-    const combinedFallbackSubs = mergeSubcategories(localCat?.subcategories || [], defCat?.subcategories || []);
-    const mergedSubs = mergeSubcategories(remoteCat.subcategories || [], combinedFallbackSubs);
+    const mergedSubs = mergeSubcategories(remoteCat.subcategories || [], defCat?.subcategories || []);
 
     const isFurn = catId === '9' || catSlug === 'furniture' || catSlug === 'furnitures' || (remoteCat.name && /furnitur/i.test(remoteCat.name)) || (defCat && defCat.id === '9');
-    const resolvedName = isFurn ? 'Furnitures' : (remoteCat.name || defCat?.name || localCat?.name || '');
+    const resolvedName = isFurn ? 'Furnitures' : (remoteCat.name || defCat?.name || '');
     const resolvedIcon = remoteCat.icon || defCat?.icon || (isFurn ? 'armchair' : '');
-    const resolvedVisible = isFurn ? true : (remoteCat.isVisible ?? defCat?.isVisible ?? localCat?.isVisible ?? true);
+    const resolvedVisible = isFurn ? true : (remoteCat.isVisible ?? defCat?.isVisible ?? true);
 
     merged.push({
       ...defCat,
-      ...localCat,
       ...remoteCat,
       id: catId,
       name: resolvedName,
       slug: catSlug,
       seoSlug: remoteCat.seoSlug || remoteCat.slug || defCat?.seoSlug || defCat?.slug || catSlug,
       icon: resolvedIcon,
-      order: remoteCat.order ?? defCat?.order ?? localCat?.order ?? 999,
+      order: remoteCat.order ?? defCat?.order ?? 999,
       isVisible: resolvedVisible,
       subcategories: mergedSubs
     });
@@ -729,17 +722,15 @@ export function mergeCategoryTreeWithDefaults(
     if (!processedCatIds.has(defId) && !matchCategory(defCat, merged)) {
       processedCatIds.add(defId);
       const isFurn = defId === '9' || defSlug === 'furniture' || defSlug === 'furnitures' || defCat.name.toLowerCase().includes('furnitur');
-      const localCat = matchCategory(defCat, localCached);
-      const mergedSubs = mergeSubcategories(localCat?.subcategories || [], defCat.subcategories || []);
+      const mergedSubs = mergeSubcategories([], defCat.subcategories || []);
       merged.push({
         ...defCat,
-        ...localCat,
         id: defCat.id,
-        name: isFurn ? 'Furnitures' : (defCat.name || localCat?.name || ''),
+        name: isFurn ? 'Furnitures' : (defCat.name || ''),
         slug: defCat.slug || defSlug,
         seoSlug: defCat.seoSlug || defSlug,
-        icon: defCat.icon || (isFurn ? 'armchair' : localCat?.icon || ''),
-        isVisible: isFurn ? true : (defCat.isVisible ?? localCat?.isVisible ?? true),
+        icon: defCat.icon || (isFurn ? 'armchair' : ''),
+        isVisible: isFurn ? true : (defCat.isVisible ?? true),
         order: defCat.order ?? merged.length,
         subcategories: mergedSubs
       });

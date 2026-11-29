@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useAuthStore, useCartStore } from '../../backend/store';
+import { useAuthStore, useCartStore, useProductStore } from '../../backend/store';
 import { db, handleFirestoreError, OperationType } from '../../backend/firebase/firebase';
-import { collection, query, where, getDocs, documentId, doc, updateDoc, arrayRemove } from 'firebase/firestore';
+import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { Product } from '../../shared/types';
 import { Heart, ShoppingBag, ArrowRight, Trash2, Star, CheckSquare, Square, ShoppingCart, CheckCircle2, Share2 } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
@@ -16,6 +16,7 @@ import toast from 'react-hot-toast';
 export default function Wishlist() {
   const { user, loading } = useAuthStore();
   const { addItem, items: cartItems } = useCartStore();
+  const { products: allLiveProducts, loading: productsLoading } = useProductStore();
   const navigate = useNavigate();
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -26,19 +27,20 @@ export default function Wishlist() {
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
 
   useEffect(() => {
-    const fetchWishlist = async () => {
+    let isMounted = true;
+    const syncWishlist = async () => {
       if (!user?.wishlist || user.wishlist.length === 0) {
-        setProducts([]);
-        setFetching(false);
+        if (isMounted) {
+          setProducts([]);
+          setFetching(false);
+        }
         return;
       }
 
       try {
-        // Clean unique user wishlist IDs
         const uniqueWishlist = Array.from(new Set(user.wishlist));
         const expiredRewardIds = await getExpiredRewardProductIds();
 
-        // Check if user has any expired reward products in wishlist and remove them
         const expiredInUserWishlist = uniqueWishlist.filter(id => expiredRewardIds.has(id));
         if (expiredInUserWishlist.length > 0) {
           try {
@@ -51,45 +53,34 @@ export default function Wishlist() {
           }
         }
 
-        const validWishlistIds = uniqueWishlist.filter(id => !expiredRewardIds.has(id));
-        if (validWishlistIds.length === 0) {
-          setProducts([]);
-          setFetching(false);
-          return;
+        const validWishlistIds = new Set(uniqueWishlist.filter(id => !expiredRewardIds.has(id)));
+        const wishlistProducts = allLiveProducts.filter(p => validWishlistIds.has(p.id));
+
+        if (isMounted) {
+          setProducts(wishlistProducts);
+          setFetchError(false);
+          setFetching(productsLoading);
         }
-
-        // Batch queries in chunks of 30 to comply with Firestore 'in' limit
-        const chunks: string[][] = [];
-        for (let i = 0; i < validWishlistIds.length; i += 30) {
-          chunks.push(validWishlistIds.slice(i, i + 30));
-        }
-
-        const snapshots = await Promise.all(
-          chunks.map(chunk => getDocs(query(collection(db, 'products'), where(documentId(), 'in', chunk))))
-        );
-
-        const wishlistProducts = snapshots.flatMap(snap =>
-          snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product))
-        );
-
-        setProducts(wishlistProducts);
-        setFetchError(false);
       } catch (err) {
-        console.error("Error fetching wishlist products:", err);
-        setFetchError(true);
-      } finally {
-        setFetching(false);
+        console.error("Error syncing wishlist products:", err);
+        if (isMounted) {
+          setFetchError(true);
+          setFetching(false);
+        }
       }
     };
 
     if (!loading && user) {
-      setFetching(true);
-      setFetchError(false);
-      fetchWishlist();
+      syncWishlist();
     } else if (!loading && !user) {
+      setProducts([]);
       setFetching(false);
     }
-  }, [user, loading, retryTrigger]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user, loading, allLiveProducts, productsLoading, retryTrigger]);
 
   const handleSingleRemove = async (productId: string) => {
     if (!user) return;

@@ -137,6 +137,38 @@ export default function ProductList() {
     };
   }, [searchParams]);
 
+  // Keep searchResults synchronized in real-time when catalog products change
+  const syncedSearchResults = useMemo(() => {
+    if (searchResults === null) return null;
+    if (allProducts.length === 0) return searchResults;
+    const liveMap = new Map(allProducts.map(p => [p.id, p]));
+    return searchResults
+      .map(p => liveMap.get(p.id))
+      .filter((p): p is Product => Boolean(p && p.status !== 'inactive' && p.isVisible !== false));
+  }, [searchResults, allProducts]);
+
+  useEffect(() => {
+    const qStr = searchParams.get('q');
+    if (!qStr || !searchCompleted || allProducts.length === 0) return;
+    let isCurrent = true;
+    const noAutoCorrectParam = searchParams.get('noAutoCorrect') === '1' || searchParams.get('noAutoCorrect') === 'true';
+    const timer = setTimeout(() => {
+      searchApiClient.search({
+        q: qStr,
+        limit: 100,
+        noAutoCorrect: noAutoCorrectParam
+      }).then(res => {
+        if (isCurrent) {
+          setSearchResults(res.products || []);
+        }
+      }).catch(() => {});
+    }, 300);
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [allProducts, searchParams, searchCompleted]);
+
   // Extract all path segments after "/categories"
   const pathSegments = useMemo(() => {
     const cleanPath = location.pathname.replace(/^\/categories\/?/, '').replace(/\/+$/, '');
@@ -550,7 +582,7 @@ export default function ProductList() {
   }, [selectedCategories, CATEGORIES]);
 
   const filteredProducts = useMemo(() => {
-    const baseList = searchResults !== null ? searchResults : allProducts;
+    const baseList = syncedSearchResults !== null ? syncedSearchResults : allProducts;
     let result = baseList.filter(p => {
       // Banner filter (Show ONLY products assigned to this banner when viewing a banner route)
       if (matchedBanner) {
@@ -620,7 +652,7 @@ export default function ProductList() {
 
       // Search query filter (from URL) - executed locally as fallback only when server searchResults is not loaded
       const queryStr = searchParams.get('q');
-      if (queryStr && searchResults === null) {
+      if (queryStr && syncedSearchResults === null) {
         const terms = queryStr.toLowerCase().split(/\s+/).filter(Boolean);
         if (terms.length > 0) {
           const engine = getOrCreateHierarchyEngine(CATEGORIES, visualNestedItems);
@@ -656,7 +688,7 @@ export default function ProductList() {
     }
 
     return result;
-  }, [allProducts, searchResults, selectedCategories, selectedSubCategories, selectedNestedSubCategories, selectedBrands, baseCatId, baseSubId, baseNestedId, baseBrand, matchedCategory, matchedBanner, priceRange, minRating, minDiscount, onlyInStock, sortBy, searchParams, CATEGORIES, visualNestedItems, isSearchQuery]);
+  }, [allProducts, syncedSearchResults, selectedCategories, selectedSubCategories, selectedNestedSubCategories, selectedBrands, baseCatId, baseSubId, baseNestedId, baseBrand, matchedCategory, matchedBanner, priceRange, minRating, minDiscount, onlyInStock, sortBy, searchParams, CATEGORIES, visualNestedItems, isSearchQuery]);
 
   const toggleCategory = (id: string) => {
     setSelectedCategories(prev => prev.includes(id) ? [] : [id]);

@@ -7,7 +7,7 @@ import { useCartStore, useAuthStore } from '../../backend/store';
 import { getProductSlug } from '../../shared/utilities/slug';
 import { getFormattedDeliveryDate } from '../../shared/utilities/dateUtils';
 import { db, handleFirestoreError, OperationType } from '../../backend/firebase/firebase';
-import { doc, updateDoc, arrayUnion, collection, query, where, getDocs, documentId } from 'firebase/firestore';
+import { doc, updateDoc, arrayUnion, collection, query, where, onSnapshot, documentId } from 'firebase/firestore';
 import { Product } from '../../shared/types';
 import { getRewardProductIds, filterOutRewardProducts } from '../../shared/utilities/rewardUtils';
 import { useLocationStore } from '../../shared/utilities/useLocationStore';
@@ -30,31 +30,32 @@ function MobileWishlistSection() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const fetchWishlist = async () => {
-      if (!user?.wishlist || user.wishlist.length === 0) {
-        setProducts([]);
-        setLoading(false);
-        return;
-      }
+    if (!user?.wishlist || user.wishlist.length === 0) {
+      setProducts([]);
+      setLoading(false);
+      return;
+    }
+    const targetIds = user.wishlist.slice(0, 8);
+    const q = query(collection(db, 'products'), where(documentId(), 'in', targetIds));
+    const unsubscribe = onSnapshot(q, async (snapshot) => {
       try {
-        const targetIds = user.wishlist.slice(0, 8);
-        const q = query(collection(db, 'products'), where(documentId(), 'in', targetIds));
-        const snapshot = await getDocs(q);
         const rewardIds = await getRewardProductIds();
-        const fetched = filterOutRewardProducts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product)), rewardIds);
+        const fetched = filterOutRewardProducts(
+          snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product)),
+          rewardIds
+        );
         setProducts(fetched);
       } catch (err) {
-        console.error('Error fetching wishlist:', err);
+        console.error('Error processing wishlist:', err);
       } finally {
         setLoading(false);
       }
-    };
-    if (user) {
-      fetchWishlist();
-    } else {
+    }, (err) => {
+      console.error('Error listening to wishlist:', err);
       setLoading(false);
-    }
-  }, [user]);
+    });
+    return () => unsubscribe();
+  }, [user?.wishlist]);
 
   return (
     <div className="py-3 border-t border-gray-200/60 space-y-3">

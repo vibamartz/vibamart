@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Heart, ShoppingCart, Trash2, ArrowRight, Star, CheckSquare, Square } from 'lucide-react';
-import { collection, query, where, getDocs, documentId, doc, updateDoc, arrayRemove } from 'firebase/firestore';
+import { doc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../backend/firebase/firebase';
 import { Product } from '../../shared/types';
-import { useAuthStore, useCartStore } from '../../backend/store';
+import { useAuthStore, useCartStore, useProductStore } from '../../backend/store';
 import { getProductSlug } from '../../shared/utilities/slug';
 import { getExpiredRewardProductIds } from '../../shared/utilities/rewardUtils';
 import toast from 'react-hot-toast';
@@ -15,6 +15,7 @@ import MoreProductsForYouSection from '../../shared/components/MoreProductsForYo
 export default function MobileWishlistScreen() {
   const { user } = useAuthStore();
   const { addItem, items: cartItems } = useCartStore();
+  const { products: allLiveProducts, loading: productsLoading } = useProductStore();
   const navigate = useNavigate();
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -32,15 +33,13 @@ export default function MobileWishlistScreen() {
       return;
     }
 
-    setLoading(true);
-    setFetchError(false);
+    let isMounted = true;
 
-    const fetchWishlist = async () => {
+    const syncWishlist = async () => {
       try {
-        const uniqueWishlist = Array.from(new Set(user.wishlist));
+        const uniqueWishlist = Array.from(new Set(user.wishlist || []));
         const expiredRewardIds = await getExpiredRewardProductIds();
 
-        // Auto-clean expired reward products from user's wishlist in Firestore
         const expiredInUserWishlist = uniqueWishlist.filter(id => expiredRewardIds.has(id));
         if (expiredInUserWishlist.length > 0) {
           try {
@@ -53,39 +52,29 @@ export default function MobileWishlistScreen() {
           }
         }
 
-        const validWishlistIds = uniqueWishlist.filter(id => !expiredRewardIds.has(id));
-        if (validWishlistIds.length === 0) {
-          setProducts([]);
-          setLoading(false);
-          return;
+        const validWishlistIds = new Set(uniqueWishlist.filter(id => !expiredRewardIds.has(id)));
+        const wishProds = allLiveProducts.filter(p => validWishlistIds.has(p.id));
+
+        if (isMounted) {
+          setProducts(wishProds);
+          setFetchError(false);
+          setLoading(productsLoading);
         }
-
-        // Batch queries in chunks of 30 to comply with Firestore 'in' limit
-        const chunks: string[][] = [];
-        for (let i = 0; i < validWishlistIds.length; i += 30) {
-          chunks.push(validWishlistIds.slice(i, i + 30));
-        }
-
-        const snapshots = await Promise.all(
-          chunks.map(chunk => getDocs(query(collection(db, 'products'), where(documentId(), 'in', chunk))))
-        );
-
-        const wishProds = snapshots.flatMap(snap =>
-          snap.docs.map(d => ({ id: d.id, ...d.data() } as Product))
-        );
-
-        setProducts(wishProds);
-        setFetchError(false);
       } catch (err) {
-        console.error("Error fetching mobile wishlist:", err);
-        setFetchError(true);
-      } finally {
-        setLoading(false);
+        console.error("Error syncing mobile wishlist:", err);
+        if (isMounted) {
+          setFetchError(true);
+          setLoading(false);
+        }
       }
     };
 
-    fetchWishlist();
-  }, [user, retryTrigger]);
+    syncWishlist();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user, allLiveProducts, productsLoading, retryTrigger]);
 
   const handleSingleRemove = async (productId: string) => {
     if (!user) return;

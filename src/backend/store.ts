@@ -43,16 +43,23 @@ interface AuthState {
   initAuth: () => void;
 }
 
+let unsubscribeAuthState: (() => void) | null = null;
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   loading: true,
   orderedProductIds: [],
   setUser: (user) => set({ user }),
   initAuth: () => {
+    if (unsubscribeAuthState) {
+      unsubscribeAuthState();
+      unsubscribeAuthState = null;
+    }
+
     let unsubscribeSnapshot: (() => void) | null = null;
     let unsubscribeOrdersSnapshot: (() => void) | null = null;
 
-    onAuthStateChanged(auth, (firebaseUser) => {
+    unsubscribeAuthState = onAuthStateChanged(auth, (firebaseUser) => {
       // Clean up previous snapshot listener if it exists
       if (unsubscribeSnapshot) {
         unsubscribeSnapshot();
@@ -73,6 +80,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         localStorage.setItem("viba_last_uid", firebaseUser.uid);
 
         useCartStore.getState().setUid(firebaseUser.uid);
+        useRewardsStore.getState().initRewards(firebaseUser.uid);
         // Subscribe to user details
         const docRef = doc(db, "users", firebaseUser.uid);
         unsubscribeSnapshot = onSnapshot(docRef, async (docSnap) => {
@@ -93,7 +101,9 @@ export const useAuthStore = create<AuthState>((set) => ({
             // Sync cart from Firebase if present, or write local cart to Firebase
             if (data.cart && Array.isArray(data.cart)) {
               const localCart = useCartStore.getState().items;
+              const liveProducts = useProductStore.getState().products;
               const hydratedCart = data.cart.map((remoteItem: any) => {
+                const liveProd = liveProducts.find(p => p.id === remoteItem.productId);
                 const localMatch = localCart.find(
                   l => l.productId === remoteItem.productId && (l.variantId || undefined) === (remoteItem.variantId || undefined)
                 );
@@ -101,10 +111,18 @@ export const useAuthStore = create<AuthState>((set) => ({
                   productId: remoteItem.productId,
                   variantId: remoteItem.variantId || undefined,
                   quantity: remoteItem.quantity || 1,
-                  product: remoteItem.product || localMatch?.product || null
+                  product: liveProd || remoteItem.product || localMatch?.product || null
                 };
               }).filter((item: any) => item.product !== null);
-              if (hydratedCart.length > 0) {
+
+              const hasChanged =
+                hydratedCart.length !== localCart.length ||
+                hydratedCart.some((h: any, idx: number) => {
+                  const l = localCart[idx];
+                  return !l || l.productId !== h.productId || (l.variantId || undefined) !== (h.variantId || undefined) || l.quantity !== h.quantity;
+                });
+
+              if (hasChanged) {
                 useCartStore.getState().setItems(hydratedCart as CartItem[]);
               }
             } else {
@@ -153,6 +171,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         }
         localStorage.removeItem("viba_last_uid");
         useCartStore.getState().setUid(null);
+        useRewardsStore.getState().initRewards();
         set({ user: null, orderedProductIds: [], loading: false });
       }
     });
@@ -333,38 +352,84 @@ export const useCartStore = create<CartState>((set, get) => ({
     syncCartToFirebase([]);
   },
   syncWithProducts: (products) => {
-    if (!products || products.length === 0) return;
+    if (!products) return;
     const currentItems = get().items;
-    let modified = false;
+    if (currentItems.length === 0) return;
 
-    const validItems = currentItems.filter(item => {
-      const liveProd = products.find(p => p.id === item.productId);
+    let modified = false;
+    let needsRemoteSync = false;
+
+    const productMap = new Map<string, Product>();
+    products.forEach(p => {
+      if (p && p.id) productMap.set(p.id, p);
+    });
+
+    const validItems: CartItem[] = [];
+    for (const item of currentItems) {
+      const liveProd = productMap.get(item.productId);
       if (!liveProd || liveProd.inStock === false || liveProd.status === 'out_of_stock' || liveProd.status === 'inactive') {
         modified = true;
-        return false;
+        needsRemoteSync = true;
+        continue;
       }
 
       const variant = item.variantId ? liveProd.variants?.find(v => v.id === item.variantId) : null;
-      const stock = variant ? variant.stock : liveProd.stock;
+      if (item.variantId && !variant) {
+        modified = true;
+        needsRemoteSync = true;
+        continue;
+      }
 
+      const stock = variant ? variant.stock : liveProd.stock;
       if (stock === undefined || stock <= 0) {
         modified = true;
-        return false;
+        needsRemoteSync = true;
+        continue;
       }
 
-      if (item.quantity > stock) {
-        item.quantity = stock;
+      let nextQty = item.quantity;
+      if (nextQty > stock) {
+        nextQty = stock;
+        modified = true;
+        needsRemoteSync = true;
+      }
+
+      const prev = item.product;
+      const productChanged =
+        !prev ||
+        prev.name !== liveProd.name ||
+        prev.price !== liveProd.price ||
+        prev.discountPrice !== liveProd.discountPrice ||
+        prev.mrp !== liveProd.mrp ||
+        prev.stock !== liveProd.stock ||
+        prev.inStock !== liveProd.inStock ||
+        prev.status !== liveProd.status ||
+        prev.primaryImage !== liveProd.primaryImage ||
+        prev.isCodAllowed !== liveProd.isCodAllowed ||
+        prev.isFreeDelivery !== liveProd.isFreeDelivery ||
+        prev.brand !== liveProd.brand ||
+        prev.categoryId !== liveProd.categoryId ||
+        (prev as any).updatedAt !== (liveProd as any).updatedAt ||
+        JSON.stringify(prev.images || []) !== JSON.stringify(liveProd.images || []) ||
+        JSON.stringify(prev.variants || []) !== JSON.stringify(liveProd.variants || []);
+
+      if (productChanged) {
         modified = true;
       }
 
-      item.product = liveProd;
-      return true;
-    });
+      validItems.push({
+        ...item,
+        quantity: nextQty,
+        product: liveProd,
+      });
+    }
 
     if (modified) {
       set({ items: validItems });
       localStorage.setItem(getCartKey(), JSON.stringify(validItems));
-      syncCartToFirebase(validItems);
+      if (needsRemoteSync) {
+        syncCartToFirebase(validItems);
+      }
     }
   },
   total: () => {
@@ -378,6 +443,56 @@ export const useCartStore = create<CartState>((set, get) => ({
         : (basePrice + (variant?.extraPrice || 0));
       return acc + finalPrice * item.quantity;
     }, 0);
+  }
+}));
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === getCartKey()) {
+      try {
+        const parsed = JSON.parse(e.newValue || '[]');
+        if (Array.isArray(parsed)) {
+          useCartStore.setState({ items: parsed });
+        }
+      } catch {}
+    }
+  });
+}
+
+interface ProductStoreState {
+  products: Product[];
+  loading: boolean;
+  initProducts: () => () => void;
+}
+
+let unsubscribeProductsStore: (() => void) | null = null;
+
+export const useProductStore = create<ProductStoreState>((set) => ({
+  products: [],
+  loading: true,
+  initProducts: () => {
+    if (unsubscribeProductsStore) {
+      unsubscribeProductsStore();
+      unsubscribeProductsStore = null;
+    }
+    const q = collection(db, 'products');
+    unsubscribeProductsStore = onSnapshot(q, (snapshot) => {
+      const prods = snapshot.docs.map(docSnap => ({
+        id: docSnap.id,
+        ...docSnap.data()
+      } as Product));
+      set({ products: prods, loading: false });
+      useCartStore.getState().syncWithProducts(prods);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'products', false);
+      set({ loading: false });
+    });
+    return () => {
+      if (unsubscribeProductsStore) {
+        unsubscribeProductsStore();
+        unsubscribeProductsStore = null;
+      }
+    };
   }
 }));
 
@@ -407,6 +522,8 @@ const getInitialCategories = (): Category[] => {
   return mergeCategoryTreeWithDefaults([]);
 };
 
+let unsubscribeCategoriesStore: (() => void) | null = null;
+
 export const useCategoryStore = create<CategoryState>((set, get) => {
   const initial = getInitialCategories();
   return {
@@ -426,8 +543,12 @@ export const useCategoryStore = create<CategoryState>((set, get) => {
       set({ categories: merged });
     },
     initCategories: () => {
+      if (unsubscribeCategoriesStore) {
+        unsubscribeCategoriesStore();
+        unsubscribeCategoriesStore = null;
+      }
       const q = collection(db, 'categories');
-      onSnapshot(q, (snapshot) => {
+      unsubscribeCategoriesStore = onSnapshot(q, (snapshot) => {
         if (!snapshot.empty) {
           const deletedMetaDoc = snapshot.docs.find(d => d.id === '_deleted_metadata');
           const externalDeletedIds = (deletedMetaDoc?.data()?.deletedIds as string[]) || [];
@@ -481,12 +602,18 @@ interface VisualNestedSubcategoryState {
   getByCategoryAndSubCategory: (categoryId?: string, subCategoryId?: string, nestedSubCategoryId?: string, parentTargetId?: string) => VisualNestedSubcategory[];
 }
 
+let unsubscribeVisualNestedStore: (() => void) | null = null;
+
 export const useVisualNestedSubcategoryStore = create<VisualNestedSubcategoryState>((set, get) => ({
   items: [],
   loading: true,
   initVisualNestedSubcategories: () => {
+    if (unsubscribeVisualNestedStore) {
+      unsubscribeVisualNestedStore();
+      unsubscribeVisualNestedStore = null;
+    }
     const colRef = collection(db, VISUAL_NESTED_SUBCATEGORIES_COLLECTION);
-    onSnapshot(colRef, async (snapshot) => {
+    unsubscribeVisualNestedStore = onSnapshot(colRef, async (snapshot) => {
       if (!snapshot.empty) {
         const fetched = snapshot.docs.map(docSnap => ({
           id: docSnap.id,
@@ -660,12 +787,18 @@ interface SettingsState {
   updateSettings: (newSettings: Partial<StoreSettings>) => Promise<void>;
 }
 
+let unsubscribeSettingsStore: (() => void) | null = null;
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   loading: true,
   initSettings: () => {
+    if (unsubscribeSettingsStore) {
+      unsubscribeSettingsStore();
+      unsubscribeSettingsStore = null;
+    }
     const docRef = doc(db, 'settings', 'storeConfig');
-    onSnapshot(docRef, async (docSnap) => {
+    unsubscribeSettingsStore = onSnapshot(docRef, async (docSnap) => {
       if (docSnap.exists()) {
         set({ settings: { ...DEFAULT_SETTINGS, ...docSnap.data() as StoreSettings }, loading: false });
       } else {
@@ -708,12 +841,18 @@ interface FeatureState {
   toggleFeature: (featureId: string, enabled: boolean) => Promise<void>;
 }
 
+let unsubscribeFeatureStore: (() => void) | null = null;
+
 export const useFeatureStore = create<FeatureState>((set, get) => ({
   features: DEFAULT_FEATURES as FeatureConfig[],
   loading: true,
   initFeatures: () => {
+    if (unsubscribeFeatureStore) {
+      unsubscribeFeatureStore();
+      unsubscribeFeatureStore = null;
+    }
     const q = collection(db, 'features');
-    onSnapshot(q, (snapshot) => {
+    unsubscribeFeatureStore = onSnapshot(q, (snapshot) => {
       if (!snapshot.empty) {
         const fetchedFeatures = snapshot.docs.map(docSnap => ({
           id: docSnap.id,
@@ -808,6 +947,11 @@ interface RewardsState {
   isCouponCodeUnique: (code: string, excludeId?: string) => boolean;
 }
 
+let unsubscribeRewardsConfig: (() => void) | null = null;
+let unsubscribeRewardsOffers: (() => void) | null = null;
+let unsubscribeRewardsOrders: (() => void) | null = null;
+let unsubscribeUserRewards: (() => void) | null = null;
+
 export const useRewardsStore = create<RewardsState>((set, get) => ({
   config: DEFAULT_REWARDS_CONFIG,
   offers: DEFAULT_BRAND_COUPONS,
@@ -816,9 +960,14 @@ export const useRewardsStore = create<RewardsState>((set, get) => ({
   loading: true,
 
   initRewards: (userId?: string) => {
+    if (unsubscribeRewardsConfig) { unsubscribeRewardsConfig(); unsubscribeRewardsConfig = null; }
+    if (unsubscribeRewardsOffers) { unsubscribeRewardsOffers(); unsubscribeRewardsOffers = null; }
+    if (unsubscribeRewardsOrders) { unsubscribeRewardsOrders(); unsubscribeRewardsOrders = null; }
+    if (unsubscribeUserRewards) { unsubscribeUserRewards(); unsubscribeUserRewards = null; }
+
     // 1. Subscribe to Global Rewards Config (settings/rewardsConfig)
     const configRef = doc(db, 'settings', 'rewardsConfig');
-    onSnapshot(configRef, async (docSnap) => {
+    unsubscribeRewardsConfig = onSnapshot(configRef, async (docSnap) => {
       if (docSnap.exists()) {
         const data = docSnap.data() as RewardsSectionConfig;
         set({ config: { ...DEFAULT_REWARDS_CONFIG, ...data } });
@@ -840,7 +989,7 @@ export const useRewardsStore = create<RewardsState>((set, get) => ({
     // 2. Subscribe to Reward Offers / Brand Coupons Collection (reward_offers)
     const offersColRef = collection(db, 'reward_offers');
     let hasSeededCoupons = false;
-    onSnapshot(offersColRef, async (snapshot) => {
+    unsubscribeRewardsOffers = onSnapshot(offersColRef, async (snapshot) => {
       if (!snapshot.empty) {
         hasSeededCoupons = true;
         const fetchedOffers = snapshot.docs.map(docSnap => ({
@@ -879,7 +1028,7 @@ export const useRewardsStore = create<RewardsState>((set, get) => ({
       ? query(ordersColRef, where('userId', '==', currentUid))
       : ordersColRef;
 
-    onSnapshot(ordersQuery, async (snapshot) => {
+    unsubscribeRewardsOrders = onSnapshot(ordersQuery, async (snapshot) => {
       if (!snapshot.empty) {
         const fetchedOrders = snapshot.docs.map(docSnap => ({
           id: docSnap.id,
@@ -902,7 +1051,7 @@ export const useRewardsStore = create<RewardsState>((set, get) => ({
     }
 
     const docRef = doc(db, 'user_rewards', currentUid);
-    onSnapshot(docRef, async (docSnap) => {
+    unsubscribeUserRewards = onSnapshot(docRef, async (docSnap) => {
       if (docSnap.exists()) {
         set({ rewards: docSnap.data() as UserRewards, loading: false });
       } else {

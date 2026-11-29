@@ -243,140 +243,127 @@ export default function MobileProductDetailScreen() {
       scrollTimeoutRef.current = null;
     }
 
-    const fetchProduct = async () => {
+    let hasInitialized = false;
+    let resolvedProductId: string | null = null;
+    const cleanTargetCode = cleanProductCode(targetSlugOrId);
+
+    const unsubscribeProduct = onSnapshot(collection(db, 'products'), async (allSnap) => {
+      if (!isMounted) return;
       try {
-        let foundProduct: Product | null = null;
-        const cleanTargetCode = cleanProductCode(targetSlugOrId);
+        const allProds = allSnap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+        let foundProduct: Product | undefined;
 
-        // 1. Direct doc ID
-        try {
-          const docRef = doc(db, 'products', targetSlugOrId);
-          const snap = await getDoc(docRef);
-          if (snap.exists()) {
-            foundProduct = { id: snap.id, ...snap.data() } as Product;
-          }
-        } catch (_) { }
-
-        // 2. Query slug field
-        if (!foundProduct) {
-          const qSlug = query(collection(db, 'products'), where('slug', '==', targetSlugOrId));
-          const snapSlug = await getDocs(qSlug);
-          if (!snapSlug.empty) {
-            const firstDoc = snapSlug.docs[0];
-            foundProduct = { id: firstDoc.id, ...firstDoc.data() } as Product;
-          }
+        if (resolvedProductId) {
+          foundProduct = allProds.find(p => p.id === resolvedProductId);
         }
-
-        // 3. Query productCode
         if (!foundProduct) {
-          const qCode = query(collection(db, 'products'), where('productCode', '==', formatProductCode(targetSlugOrId)));
-          const snapCode = await getDocs(qCode);
-          if (!snapCode.empty) {
-            const firstDoc = snapCode.docs[0];
-            foundProduct = { id: firstDoc.id, ...firstDoc.data() } as Product;
-          }
-        }
-
-        // 4. Fallback scan
-        if (!foundProduct) {
-          const allSnap = await getDocs(collection(db, 'products'));
-          const matches = allSnap.docs
-            .map(d => ({ id: d.id, ...d.data() } as Product))
-            .find(p =>
+          foundProduct =
+            allProds.find(p => p.id === targetSlugOrId) ||
+            allProds.find(p => p.slug === targetSlugOrId) ||
+            allProds.find(p => p.productCode === formatProductCode(targetSlugOrId)) ||
+            allProds.find(p =>
               getProductSlug(p) === targetSlugOrId ||
               createSlug(p.name) === targetSlugOrId ||
               (cleanTargetCode && p.productCode && cleanProductCode(p.productCode) === cleanTargetCode)
             );
-          if (matches) {
-            foundProduct = matches;
-          }
         }
 
         if (foundProduct && foundProduct.isVisible !== false && foundProduct.status !== 'inactive') {
+          const isFirstResolution = !hasInitialized;
+          resolvedProductId = foundProduct.id;
           setProduct(foundProduct);
-          setActiveImageIndex(0);
-          programmaticTargetRef.current = null;
-          if (mobileGalleryRef.current) {
-            mobileGalleryRef.current.scrollTo({ left: 0, behavior: 'instant' as ScrollBehavior });
-          }
+          setFetchError(false);
 
-          // Fetch family color matrix if familyId is set
-          if (foundProduct.familyId) {
+          if (isFirstResolution) {
+            hasInitialized = true;
+            setActiveImageIndex(0);
+            programmaticTargetRef.current = null;
+            if (mobileGalleryRef.current) {
+              mobileGalleryRef.current.scrollTo({ left: 0, behavior: 'instant' as ScrollBehavior });
+            }
+
+            const canonicalSlug = getProductSlug(foundProduct);
+            const origin = typeof window !== 'undefined' ? window.location.origin : '';
+            const img = (foundProduct.images && foundProduct.images.length > 0) ? foundProduct.images[0] : (foundProduct as any).image;
+            updateOpenGraphTags(
+              `${foundProduct.name} | ViBa Mart`,
+              foundProduct.description || `Buy ${foundProduct.name} on ViBa Mart`,
+              img,
+              `${origin}/products/${canonicalSlug}`
+            );
+
             try {
-              const matrix = await fetchFamilyColorMatrix(foundProduct.familyId, foundProduct);
-              setFamilyColorVariants(matrix);
+              addRecentlyViewedId(foundProduct.id);
             } catch (err) {
-              console.error("Failed to load mobile family color matrix:", err);
-              setFamilyColorVariants([]);
+              console.error("Error updating recently viewed:", err);
             }
-          } else {
-            setFamilyColorVariants([]);
-          }
 
-          const canonicalSlug = getProductSlug(foundProduct);
-          const origin = typeof window !== 'undefined' ? window.location.origin : '';
-          const img = (foundProduct.images && foundProduct.images.length > 0) ? foundProduct.images[0] : (foundProduct as any).image;
-          updateOpenGraphTags(
-            `${foundProduct.name} | ViBa Mart`,
-            foundProduct.description || `Buy ${foundProduct.name} on ViBa Mart`,
-            img,
-            `${origin}/products/${canonicalSlug}`
-          );
-
-          try {
-            addRecentlyViewedId(foundProduct.id);
-          } catch (err) {
-            console.error("Error updating recently viewed:", err);
-          }
-
-          const urlVariantId = searchParams.get('variant') || undefined;
-          const queryAttributeParams: Record<string, string> = {};
-          searchParams.forEach((val, key) => {
-            if (key !== 'variant') {
-              queryAttributeParams[key] = val;
+            const urlVariantId = searchParams.get('variant') || undefined;
+            const queryAttributeParams: Record<string, string> = {};
+            searchParams.forEach((val, key) => {
+              if (key !== 'variant') {
+                queryAttributeParams[key] = val;
+              }
+            });
+            const initialParam = urlVariantId || (Object.keys(queryAttributeParams).length > 0 ? queryAttributeParams : undefined);
+            const initialSelection = getBestInitialSelection(foundProduct, initialParam);
+            if (initialSelection.variant) {
+              setSelectedVariantId(initialSelection.variant.id);
+              setSelectedAttributes(initialSelection.selectedAttributes);
+            } else {
+              setSelectedVariantId(undefined);
+              setSelectedAttributes({});
             }
-          });
-          const initialParam = urlVariantId || (Object.keys(queryAttributeParams).length > 0 ? queryAttributeParams : undefined);
-          const initialSelection = getBestInitialSelection(foundProduct, initialParam);
-          if (initialSelection.variant) {
-            setSelectedVariantId(initialSelection.variant.id);
-            setSelectedAttributes(initialSelection.selectedAttributes);
-          } else {
-            setSelectedVariantId(undefined);
-            setSelectedAttributes({});
-          }
 
-          if (targetSlugOrId !== canonicalSlug && (
-            targetSlugOrId === foundProduct.id ||
-            /^\d+$/.test(targetSlugOrId) ||
-            (cleanTargetCode && foundProduct.productCode && cleanProductCode(foundProduct.productCode) === cleanTargetCode)
-          )) {
-            navigate(`/products/${canonicalSlug}${urlVariantId ? `?variant=${urlVariantId}` : ''}`, { replace: true });
-          }
+            if (targetSlugOrId !== canonicalSlug && (
+              targetSlugOrId === foundProduct.id ||
+              /^\d+$/.test(targetSlugOrId) ||
+              (cleanTargetCode && foundProduct.productCode && cleanProductCode(foundProduct.productCode) === cleanTargetCode)
+            )) {
+              navigate(`/products/${canonicalSlug}${urlVariantId ? `?variant=${urlVariantId}` : ''}`, { replace: true });
+            }
 
-          if (isMounted) {
             const qReviews = query(collection(db, 'reviews'), where('productId', '==', foundProduct.id));
             unsubReviews = onSnapshot(qReviews, (snap) => {
               const revs = snap.docs.map(d => ({ id: d.id, ...d.data() } as Review));
               setReviews(revs);
             });
           }
+
+          // Fetch family color matrix if familyId is set
+          if (foundProduct.familyId) {
+            try {
+              const matrix = await fetchFamilyColorMatrix(foundProduct.familyId, foundProduct);
+              if (isMounted) setFamilyColorVariants(matrix);
+            } catch (err) {
+              console.error("Failed to load mobile family color matrix:", err);
+              if (isMounted) setFamilyColorVariants([]);
+            }
+          } else {
+            setFamilyColorVariants([]);
+          }
         } else {
           toast.error("Product information could not be loaded.");
           navigate('/products');
         }
       } catch (err) {
-        console.error("Error fetching product:", err);
-        setFetchError(true);
-        toast.error("Product information could not be loaded.");
+        console.error("Error processing mobile product snapshot:", err);
+        if (isMounted) setFetchError(true);
       } finally {
         if (isMounted) setLoading(false);
       }
-    };
+    }, (err) => {
+      console.error("Error listening to mobile product:", err);
+      if (isMounted) {
+        setFetchError(true);
+        setLoading(false);
+        toast.error("Product information could not be loaded.");
+      }
+    });
 
-    fetchProduct();
     return () => {
       isMounted = false;
+      unsubscribeProduct();
       if (unsubReviews) unsubReviews();
     };
   }, [targetSlugOrId, navigate, retryTrigger]);
