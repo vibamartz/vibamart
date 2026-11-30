@@ -24,6 +24,7 @@ import axios from 'axios';
 import { CATEGORIES, AVAILABLE_PERMISSIONS } from '../../shared/constants';
 import { createSlug } from '../../shared/utilities/slug';
 import { isDuplicateCategory } from '../../shared/utilities/categoryLogoGenerator';
+import { isProtectedFurnituresCategory } from '../../shared/utilities/categoryHierarchyUtils';
 import ProductCard from '../components/ProductCard';
 import AdminOrderDetailsView from '../components/AdminOrderDetailsView';
 import NewCategoriesManagementView from '../components/CategoriesManagementView';
@@ -6414,6 +6415,11 @@ function CategoriesManagementView({ onNavigateToVisualNested }: CategoriesManage
   };
 
   const deleteCategory = async (catId: string) => {
+    const targetCat = categories.find(c => c.id === catId);
+    if (isProtectedFurnituresCategory(targetCat || catId)) {
+      toast.error('Furnitures is a permanent core category and cannot be deleted.');
+      return;
+    }
     if (!window.confirm('Are you sure you want to delete this category? All subcategories and nested subcategories will be permanently deleted!')) return;
     setBusy(true);
     try {
@@ -6998,9 +7004,12 @@ function CategoriesManagementView({ onNavigateToVisualNested }: CategoriesManage
                   Subcategory
                 </button>
                 <button
-                  disabled={busy}
+                  disabled={busy || isProtectedFurnituresCategory(cat)}
                   onClick={() => deleteCategory(cat.id)}
-                  className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-colors border border-rose-100/50"
+                  title={isProtectedFurnituresCategory(cat) ? 'Furnitures cannot be deleted' : 'Delete Category'}
+                  className={`p-2 bg-rose-50 text-rose-600 rounded-xl transition-colors border border-rose-100/50 ${
+                    isProtectedFurnituresCategory(cat) ? 'opacity-40 cursor-not-allowed' : 'hover:bg-rose-100'
+                  }`}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

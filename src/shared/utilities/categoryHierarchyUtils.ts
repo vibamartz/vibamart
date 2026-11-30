@@ -485,6 +485,29 @@ export function getDescendantCategoryIds(
 }
 
 const DELETED_IDS_STORAGE_KEY = 'viba_deleted_category_ids';
+const PROTECTED_FURNITURES_IDS = new Set(['9', 'furniture', 'furnitures']);
+
+/**
+ * Returns true if the given category or identifier refers to the permanent
+ * source-code-defined "Furnitures" Main Category.
+ */
+export function isProtectedFurnituresCategory(catOrId?: Partial<Category> | string | null): boolean {
+  if (!catOrId) return false;
+  if (typeof catOrId === 'string') {
+    const normalized = catOrId.trim().toLowerCase();
+    return PROTECTED_FURNITURES_IDS.has(normalized) || /^furnitur/i.test(normalized);
+  }
+  const id = (catOrId.id || '').trim().toLowerCase();
+  const slug = (catOrId.slug || '').trim().toLowerCase();
+  const seoSlug = (catOrId.seoSlug || '').trim().toLowerCase();
+  const name = (catOrId.name || '').trim().toLowerCase();
+  return (
+    PROTECTED_FURNITURES_IDS.has(id) ||
+    PROTECTED_FURNITURES_IDS.has(slug) ||
+    PROTECTED_FURNITURES_IDS.has(seoSlug) ||
+    /^furnitur/i.test(name)
+  );
+}
 
 export function getLocalDeletedCategoryIds(): Set<string> {
   if (typeof window === 'undefined') return new Set();
@@ -493,7 +516,11 @@ export function getLocalDeletedCategoryIds(): Set<string> {
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) {
-        return new Set(arr.map((id: string) => String(id).trim().toLowerCase()).filter(Boolean));
+        return new Set(
+          arr
+            .map((id: string) => String(id).trim().toLowerCase())
+            .filter(id => Boolean(id) && !PROTECTED_FURNITURES_IDS.has(id))
+        );
       }
     }
   } catch {}
@@ -503,15 +530,19 @@ export function getLocalDeletedCategoryIds(): Set<string> {
 export function saveLocalDeletedCategoryIds(ids: Set<string> | string[]): void {
   if (typeof window === 'undefined') return;
   try {
-    const arr = Array.from(ids).map(id => String(id).trim().toLowerCase()).filter(Boolean);
+    const arr = Array.from(ids)
+      .map(id => String(id).trim().toLowerCase())
+      .filter(id => Boolean(id) && !PROTECTED_FURNITURES_IDS.has(id));
     localStorage.setItem(DELETED_IDS_STORAGE_KEY, JSON.stringify(arr));
   } catch {}
 }
 
 export function recordDeletedCategoryId(id: string): void {
   if (!id) return;
+  const normalized = id.trim().toLowerCase();
+  if (PROTECTED_FURNITURES_IDS.has(normalized)) return;
   const current = getLocalDeletedCategoryIds();
-  current.add(id.trim().toLowerCase());
+  current.add(normalized);
   saveLocalDeletedCategoryIds(current);
 }
 
@@ -548,7 +579,10 @@ export function mergeCategoryTreeWithDefaults(
   const deletedSet = getLocalDeletedCategoryIds();
   if (externalDeletedIds) {
     for (const id of externalDeletedIds) {
-      if (id) deletedSet.add(String(id).trim().toLowerCase());
+      const normalized = id ? String(id).trim().toLowerCase() : '';
+      if (normalized && !PROTECTED_FURNITURES_IDS.has(normalized)) {
+        deletedSet.add(normalized);
+      }
     }
   }
 
@@ -687,16 +721,19 @@ export function mergeCategoryTreeWithDefaults(
     const catId = remoteCat.id || defCat?.id || createSlug(remoteCat.name);
     const catSlug = remoteCat.slug || defCat?.slug || createSlug(remoteCat.name || '');
 
-    if (isDeleted(catId, catSlug, remoteCat.name)) {
+    const isFurn = isProtectedFurnituresCategory(remoteCat) || isProtectedFurnituresCategory(defCat) || PROTECTED_FURNITURES_IDS.has(catId.toLowerCase()) || PROTECTED_FURNITURES_IDS.has(catSlug.toLowerCase());
+
+    if (!isFurn && isDeleted(catId, catSlug, remoteCat.name)) {
       continue;
     }
     processedCatIds.add(catId.toLowerCase());
 
     const mergedSubs = mergeSubcategories(remoteCat.subcategories || [], defCat?.subcategories || [], catId);
 
-    const isFurn = catId === '9' || catSlug === 'furniture' || catSlug === 'furnitures' || (remoteCat.name && /furnitur/i.test(remoteCat.name)) || (defCat && defCat.id === '9');
     const resolvedName = isFurn ? 'Furnitures' : (remoteCat.name || defCat?.name || '');
-    const resolvedIcon = remoteCat.icon || defCat?.icon || (isFurn ? 'armchair' : '');
+    const resolvedSlug = isFurn ? (defCat?.slug || 'furniture') : catSlug;
+    const resolvedSeoSlug = isFurn ? (defCat?.seoSlug || 'furniture') : (remoteCat.seoSlug || remoteCat.slug || defCat?.seoSlug || defCat?.slug || catSlug);
+    const resolvedIcon = isFurn ? (defCat?.icon || 'armchair') : (remoteCat.icon || defCat?.icon || '');
     const resolvedVisible = isFurn ? true : (remoteCat.isVisible ?? defCat?.isVisible ?? true);
 
     merged.push({
@@ -704,8 +741,8 @@ export function mergeCategoryTreeWithDefaults(
       ...remoteCat,
       id: catId,
       name: resolvedName,
-      slug: catSlug,
-      seoSlug: remoteCat.seoSlug || remoteCat.slug || defCat?.seoSlug || defCat?.slug || catSlug,
+      slug: resolvedSlug,
+      seoSlug: resolvedSeoSlug,
       icon: resolvedIcon,
       order: remoteCat.order ?? defCat?.order ?? 999,
       isVisible: resolvedVisible,
@@ -716,24 +753,42 @@ export function mergeCategoryTreeWithDefaults(
   for (const defCat of defaultList) {
     const defId = (defCat.id || '').toLowerCase();
     const defSlug = (defCat.slug || defCat.seoSlug || createSlug(defCat.name || '')).toLowerCase();
+    const isFurn = isProtectedFurnituresCategory(defCat);
 
-    if (isDeleted(defId, defSlug, defCat.name)) {
+    if (!isFurn && isDeleted(defId, defSlug, defCat.name)) {
       continue;
     }
     if (!processedCatIds.has(defId) && !matchCategory(defCat, merged)) {
       processedCatIds.add(defId);
-      const isFurn = defId === '9' || defSlug === 'furniture' || defSlug === 'furnitures' || defCat.name.toLowerCase().includes('furnitur');
       const mergedSubs = mergeSubcategories([], defCat.subcategories || [], defCat.id);
       merged.push({
         ...defCat,
         id: defCat.id,
         name: isFurn ? 'Furnitures' : (defCat.name || ''),
-        slug: defCat.slug || defSlug,
-        seoSlug: defCat.seoSlug || defSlug,
-        icon: defCat.icon || (isFurn ? 'armchair' : ''),
+        slug: isFurn ? (defCat.slug || 'furniture') : (defCat.slug || defSlug),
+        seoSlug: isFurn ? (defCat.seoSlug || 'furniture') : (defCat.seoSlug || defSlug),
+        icon: isFurn ? (defCat.icon || 'armchair') : (defCat.icon || ''),
         isVisible: isFurn ? true : (defCat.isVisible ?? true),
         order: defCat.order ?? merged.length,
         subcategories: mergedSubs
+      });
+    }
+  }
+
+  // Final guarantee: Furnitures Main Category must always exist and be visible
+  if (!merged.some(c => isProtectedFurnituresCategory(c))) {
+    const furnDefault = defaultList.find(c => isProtectedFurnituresCategory(c));
+    if (furnDefault) {
+      merged.push({
+        ...furnDefault,
+        id: furnDefault.id || '9',
+        name: 'Furnitures',
+        slug: furnDefault.slug || 'furniture',
+        seoSlug: furnDefault.seoSlug || 'furniture',
+        icon: furnDefault.icon || 'armchair',
+        isVisible: true,
+        order: furnDefault.order ?? merged.length,
+        subcategories: mergeSubcategories([], furnDefault.subcategories || [], furnDefault.id || '9')
       });
     }
   }

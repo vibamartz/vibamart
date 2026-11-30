@@ -13,7 +13,8 @@ import {
   mergeCategoryTreeWithDefaults,
   recordDeletedCategoryId,
   removeDeletedCategoryId,
-  clearLocalDeletedCategoryIds
+  clearLocalDeletedCategoryIds,
+  isProtectedFurnituresCategory
 } from '../../shared/utilities/categoryHierarchyUtils';
 import { useCategoryStore } from '../../backend/store';
 import { sanitizeAndUploadCategoryDoc, migrateCategoryDocIfNeeded, compressDataUrl } from '../../backend/services/categoryStorageService';
@@ -294,15 +295,16 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
         const catRef = doc(db, 'categories', catId);
 
         const existingCat = editingId ? categories.find(c => c.id === catId) : null;
+        const isFurn = isProtectedFurnituresCategory(existingCat || { id: catId, name: formData.name, slug: formData.seoSlug });
         const rawPayload: any = {
           ...existingCat,
           id: catId,
-          name: formData.name!.trim(),
-          slug: formData.seoSlug?.trim() || existingCat?.slug || createSlug(formData.name!),
-          seoSlug: formData.seoSlug?.trim() || existingCat?.seoSlug || createSlug(formData.name!),
+          name: isFurn ? 'Furnitures' : formData.name!.trim(),
+          slug: isFurn ? 'furniture' : (formData.seoSlug?.trim() || existingCat?.slug || createSlug(formData.name!)),
+          seoSlug: isFurn ? 'furniture' : (formData.seoSlug?.trim() || existingCat?.seoSlug || createSlug(formData.name!)),
           seoTitle: formData.seoTitle?.trim() || '',
           seoDescription: formData.seoDescription?.trim() || '',
-          isVisible: formData.isVisible ?? true,
+          isVisible: isFurn ? true : (formData.isVisible ?? true),
           order: existingCat?.order ?? categories.length,
           subcategories: existingCat?.subcategories ?? [],
         };
@@ -446,6 +448,13 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
   };
 
   const handleDelete = async (type: 'category' | 'subcategory' | 'nested', name: string, catId: string, subId?: string, nestedId?: string) => {
+    if (type === 'category') {
+      const targetCat = categories.find(c => c.id === catId);
+      if (isProtectedFurnituresCategory(targetCat || { id: catId, name })) {
+        toast.error('Furnitures is a permanent core category and cannot be deleted.');
+        return;
+      }
+    }
     const typeLabel = type === 'category' ? 'Category' : type === 'subcategory' ? 'Subcategory' : 'Nested Subcategory';
     if (!window.confirm(`Are you sure you want to delete the ${typeLabel} "${name}"?\n\nThis will permanently delete this ${typeLabel.toLowerCase()} and cannot be undone.`)) {
       return;
@@ -566,6 +575,10 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
   };
 
   const handleToggleVisibility = async (category: Category) => {
+    if (isProtectedFurnituresCategory(category)) {
+      toast.error('Furnitures is a permanent core category and cannot be hidden.');
+      return;
+    }
     const newVisibility = !(category.isVisible ?? true);
     const updatedCats = categories.map(c => c.id === category.id ? { ...c, isVisible: newVisibility } : c);
     setCategories(updatedCats);
@@ -924,9 +937,14 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
+                            disabled={isProtectedFurnituresCategory(category)}
                             onClick={(e) => { e.stopPropagation(); handleToggleVisibility(category); }}
-                            className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all cursor-pointer touch-manipulation active:scale-95 ${category.isVisible ?? true ? 'text-emerald-600 bg-emerald-50' : 'text-gray-400 bg-gray-100'}`}
-                            title={category.isVisible ?? true ? 'Hide Category' : 'Show Category'}
+                            className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all touch-manipulation active:scale-95 ${
+                              isProtectedFurnituresCategory(category)
+                                ? 'text-emerald-600 bg-emerald-50 opacity-60 cursor-not-allowed'
+                                : `cursor-pointer ${category.isVisible ?? true ? 'text-emerald-600 bg-emerald-50' : 'text-gray-400 bg-gray-100'}`
+                            }`}
+                            title={isProtectedFurnituresCategory(category) ? 'Furnitures is permanently visible' : (category.isVisible ?? true ? 'Hide Category' : 'Show Category')}
                           >
                             {category.isVisible ?? true ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                           </button>
@@ -948,9 +966,12 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
                           </button>
                           <button
                             type="button"
+                            disabled={isProtectedFurnituresCategory(category)}
                             onClick={(e) => { e.stopPropagation(); handleDelete('category', category.name, category.id); }}
-                            className="w-8 h-8 flex items-center justify-center text-rose-600 bg-rose-50 rounded-xl transition-all cursor-pointer touch-manipulation active:scale-95"
-                            title="Delete Category"
+                            className={`w-8 h-8 flex items-center justify-center text-rose-600 bg-rose-50 rounded-xl transition-all touch-manipulation active:scale-95 ${
+                              isProtectedFurnituresCategory(category) ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                            }`}
+                            title={isProtectedFurnituresCategory(category) ? 'Furnitures cannot be deleted' : 'Delete Category'}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1139,9 +1160,14 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
                         <div className="col-span-3 flex items-center justify-end gap-1.5 pr-2">
                           <button
                             type="button"
+                            disabled={isProtectedFurnituresCategory(category)}
                             onClick={(e) => { e.stopPropagation(); handleToggleVisibility(category); }}
-                            className={`min-w-[34px] min-h-[34px] flex items-center justify-center p-2 rounded-xl transition-all cursor-pointer touch-manipulation active:scale-95 ${category.isVisible ?? true ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100' : 'text-gray-500 bg-gray-100 hover:bg-gray-200'}`}
-                            title={category.isVisible ?? true ? 'Hide Category' : 'Show Category'}
+                            className={`min-w-[34px] min-h-[34px] flex items-center justify-center p-2 rounded-xl transition-all touch-manipulation active:scale-95 ${
+                              isProtectedFurnituresCategory(category)
+                                ? 'text-emerald-600 bg-emerald-50 opacity-60 cursor-not-allowed'
+                                : `cursor-pointer ${category.isVisible ?? true ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100' : 'text-gray-500 bg-gray-100 hover:bg-gray-200'}`
+                            }`}
+                            title={isProtectedFurnituresCategory(category) ? 'Furnitures is permanently visible' : (category.isVisible ?? true ? 'Hide Category' : 'Show Category')}
                           >
                             {category.isVisible ?? true ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                           </button>
@@ -1163,9 +1189,12 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
                           </button>
                           <button
                             type="button"
+                            disabled={isProtectedFurnituresCategory(category)}
                             onClick={(e) => { e.stopPropagation(); handleDelete('category', category.name, category.id); }}
-                            className="min-w-[34px] min-h-[34px] flex items-center justify-center p-2 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-all cursor-pointer touch-manipulation active:scale-95"
-                            title="Delete Category"
+                            className={`min-w-[34px] min-h-[34px] flex items-center justify-center p-2 text-rose-600 bg-rose-50 rounded-xl transition-all touch-manipulation active:scale-95 ${
+                              isProtectedFurnituresCategory(category) ? 'opacity-40 cursor-not-allowed' : 'hover:bg-rose-100 cursor-pointer'
+                            }`}
+                            title={isProtectedFurnituresCategory(category) ? 'Furnitures cannot be deleted' : 'Delete Category'}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
