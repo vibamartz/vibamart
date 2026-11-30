@@ -578,23 +578,20 @@ export function mergeCategoryTreeWithDefaults(
     });
   };
 
-  const isDeleted = (id?: string, slug?: string, name?: string): boolean => {
+  const isDeleted = (id?: string, slug?: string, name?: string, scopedKey?: string): boolean => {
+    if (scopedKey && deletedSet.has(scopedKey.trim().toLowerCase())) return true;
     const sId = (id || '').trim().toLowerCase();
     const sSlug = (slug || '').trim().toLowerCase();
-    const sName = (name || '').trim().toLowerCase();
-    if (sId === '9' || sSlug === 'furniture' || sSlug === 'furnitures' || sName.includes('furnitur')) {
-      return false;
-    }
-    if (id && deletedSet.has(sId)) return true;
-    if (slug && deletedSet.has(sSlug)) return true;
+    if (sId && deletedSet.has(sId)) return true;
+    if (sSlug && deletedSet.has(sSlug)) return true;
     if (name) {
       const s = createSlug(name).toLowerCase();
-      if (deletedSet.has(s)) return true;
+      if (s && deletedSet.has(s)) return true;
     }
     return false;
   };
 
-  const mergeSubcategories = (remoteSubs: SubCategory[] = [], fallbackSubs: SubCategory[] = []): SubCategory[] => {
+  const mergeSubcategories = (remoteSubs: SubCategory[] = [], fallbackSubs: SubCategory[] = [], parentCatId = ''): SubCategory[] => {
     const result: SubCategory[] = [];
     const seenIds = new Set<string>();
 
@@ -602,8 +599,9 @@ export function mergeCategoryTreeWithDefaults(
       const matchingFallback = matchSub(rSub, fallbackSubs);
       const subId = rSub.id || matchingFallback?.id || createSlug(rSub.name);
       const subSlug = rSub.slug || matchingFallback?.slug || createSlug(rSub.name || '');
+      const subScopedKey = parentCatId ? `sub:${parentCatId}:${subId}` : undefined;
 
-      if (isDeleted(subId, subSlug, rSub.name)) {
+      if (isDeleted(subId, subSlug, rSub.name, subScopedKey)) {
         continue;
       }
       seenIds.add(subId.toLowerCase());
@@ -618,8 +616,9 @@ export function mergeCategoryTreeWithDefaults(
         const matchingFbNested = matchSub(rn, fbNested);
         const nId = rn.id || matchingFbNested?.id || createSlug(rn.name);
         const nSlug = rn.slug || matchingFbNested?.slug || createSlug(rn.name || '');
+        const nestedScopedKey = parentCatId ? `nested:${parentCatId}:${subId}:${nId}` : undefined;
 
-        if (isDeleted(nId, nSlug, rn.name)) {
+        if (isDeleted(nId, nSlug, rn.name, nestedScopedKey)) {
           continue;
         }
         seenNestedIds.add(nId.toLowerCase());
@@ -638,8 +637,9 @@ export function mergeCategoryTreeWithDefaults(
       for (const fn of fbNested) {
         const fnId = (fn.id || createSlug(fn.name)).toLowerCase();
         const fnSlug = (fn.slug || createSlug(fn.name)).toLowerCase();
+        const fnScopedKey = parentCatId ? `nested:${parentCatId}:${subId}:${fn.id || createSlug(fn.name)}` : undefined;
 
-        if (isDeleted(fnId, fnSlug, fn.name)) {
+        if (isDeleted(fnId, fnSlug, fn.name, fnScopedKey)) {
           continue;
         }
         if (!seenNestedIds.has(fnId) && !matchSub(fn, nestedMerged)) {
@@ -664,8 +664,9 @@ export function mergeCategoryTreeWithDefaults(
     for (const fbSub of fallbackSubs) {
       const fbSubId = (fbSub.id || createSlug(fbSub.name)).toLowerCase();
       const fbSubSlug = (fbSub.slug || createSlug(fbSub.name)).toLowerCase();
+      const fbScopedKey = parentCatId ? `sub:${parentCatId}:${fbSub.id || createSlug(fbSub.name)}` : undefined;
 
-      if (isDeleted(fbSubId, fbSubSlug, fbSub.name)) {
+      if (isDeleted(fbSubId, fbSubSlug, fbSub.name, fbScopedKey)) {
         continue;
       }
       if (!seenIds.has(fbSubId) && !matchSub(fbSub, result)) {
@@ -691,7 +692,7 @@ export function mergeCategoryTreeWithDefaults(
     }
     processedCatIds.add(catId.toLowerCase());
 
-    const mergedSubs = mergeSubcategories(remoteCat.subcategories || [], defCat?.subcategories || []);
+    const mergedSubs = mergeSubcategories(remoteCat.subcategories || [], defCat?.subcategories || [], catId);
 
     const isFurn = catId === '9' || catSlug === 'furniture' || catSlug === 'furnitures' || (remoteCat.name && /furnitur/i.test(remoteCat.name)) || (defCat && defCat.id === '9');
     const resolvedName = isFurn ? 'Furnitures' : (remoteCat.name || defCat?.name || '');
@@ -722,7 +723,7 @@ export function mergeCategoryTreeWithDefaults(
     if (!processedCatIds.has(defId) && !matchCategory(defCat, merged)) {
       processedCatIds.add(defId);
       const isFurn = defId === '9' || defSlug === 'furniture' || defSlug === 'furnitures' || defCat.name.toLowerCase().includes('furnitur');
-      const mergedSubs = mergeSubcategories([], defCat.subcategories || []);
+      const mergedSubs = mergeSubcategories([], defCat.subcategories || [], defCat.id);
       merged.push({
         ...defCat,
         id: defCat.id,

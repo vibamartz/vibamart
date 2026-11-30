@@ -406,7 +406,20 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
       }
 
       // If an item was previously blacklisted/deleted, un-blacklist it now
-      const idsToUnblacklist = [savedCatId, savedSubId, savedNestedId, formData.seoSlug, createSlug(formData.name!)].filter(Boolean);
+      const scopedUnblacklist: string[] = [];
+      if (savedSubId && activeParentCatId) {
+        scopedUnblacklist.push(`sub:${activeParentCatId}:${savedSubId}`);
+      }
+      if (savedNestedId && activeParentCatId && activeSubCatId) {
+        scopedUnblacklist.push(`nested:${activeParentCatId}:${activeSubCatId}:${savedNestedId}`);
+      }
+      const idsToUnblacklist = [
+        savedCatId,
+        savedSubId,
+        savedNestedId,
+        ...scopedUnblacklist,
+        ...(modalType === 'category' ? [formData.seoSlug, createSlug(formData.name!)] : [])
+      ].filter(Boolean) as string[];
       idsToUnblacklist.forEach(id => removeDeletedCategoryId(id));
       try {
         const metaDocRef = doc(db, 'categories', '_deleted_metadata');
@@ -441,6 +454,7 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
     try {
       const idsToDelete: string[] = [];
       let nextCategories = [...categories];
+      let pendingDbWrite: (() => Promise<void>) | null = null;
 
       if (type === 'category') {
         const cat = categories.find(c => c.id === catId);
@@ -450,30 +464,32 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
         if (cat?.name) idsToDelete.push(createSlug(cat.name));
 
         (cat?.subcategories || []).forEach(s => {
-          if (s.id) idsToDelete.push(s.id);
-          if (s.slug) idsToDelete.push(s.slug);
-          if (s.name) idsToDelete.push(createSlug(s.name));
+          if (s.id) {
+            idsToDelete.push(s.id);
+            idsToDelete.push(`sub:${catId}:${s.id}`);
+          }
           (s.subcategories || []).forEach(n => {
-            if (n.id) idsToDelete.push(n.id);
-            if (n.slug) idsToDelete.push(n.slug);
-            if (n.name) idsToDelete.push(createSlug(n.name));
+            if (n.id) {
+              idsToDelete.push(n.id);
+              idsToDelete.push(`nested:${catId}:${s.id}:${n.id}`);
+            }
           });
         });
 
-        await deleteDoc(doc(db, 'categories', catId));
+        pendingDbWrite = () => deleteDoc(doc(db, 'categories', catId));
         nextCategories = categories.filter(c => c.id !== catId);
       } else if (type === 'subcategory' && subId) {
         const parentCat = categories.find(c => c.id === catId);
         if (parentCat) {
           const sub = parentCat.subcategories?.find(s => s.id === subId);
           idsToDelete.push(subId);
-          if (sub?.slug) idsToDelete.push(sub.slug);
-          if (sub?.name) idsToDelete.push(createSlug(sub.name));
+          idsToDelete.push(`sub:${catId}:${subId}`);
 
           (sub?.subcategories || []).forEach(n => {
-            if (n.id) idsToDelete.push(n.id);
-            if (n.slug) idsToDelete.push(n.slug);
-            if (n.name) idsToDelete.push(createSlug(n.name));
+            if (n.id) {
+              idsToDelete.push(n.id);
+              idsToDelete.push(`nested:${catId}:${subId}:${n.id}`);
+            }
           });
 
           const updatedSubs = (parentCat.subcategories || []).filter(s => s.id !== subId);
@@ -484,18 +500,15 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
           } catch {
             sanitizedPayload = cleanForFirestore(updatedCat);
           }
-          await setDoc(doc(db, 'categories', catId), sanitizedPayload, { merge: true });
+          pendingDbWrite = () => setDoc(doc(db, 'categories', catId), sanitizedPayload, { merge: true });
 
           nextCategories = categories.map(c => c.id === catId ? (sanitizedPayload as Category) : c);
         }
       } else if (type === 'nested' && subId && nestedId) {
         const parentCat = categories.find(c => c.id === catId);
         if (parentCat) {
-          const parentSub = parentCat.subcategories?.find(s => s.id === subId);
-          const nested = parentSub?.subcategories?.find(n => n.id === nestedId);
           idsToDelete.push(nestedId);
-          if (nested?.slug) idsToDelete.push(nested.slug);
-          if (nested?.name) idsToDelete.push(createSlug(nested.name));
+          idsToDelete.push(`nested:${catId}:${subId}:${nestedId}`);
 
           const updatedSubs = (parentCat.subcategories || []).map(sub => {
             if (sub.id === subId) {
@@ -513,20 +526,27 @@ export default function CategoriesManagementView({ onNavigateToVisualNested }: C
           } catch {
             sanitizedPayload = cleanForFirestore(updatedCat);
           }
-          await setDoc(doc(db, 'categories', catId), sanitizedPayload, { merge: true });
+          pendingDbWrite = () => setDoc(doc(db, 'categories', catId), sanitizedPayload, { merge: true });
 
           nextCategories = categories.map(c => c.id === catId ? (sanitizedPayload as Category) : c);
         }
       }
 
-      // Record deleted IDs in localStorage and in Firestore _deleted_metadata
-      const validIds = idsToDelete.filter(Boolean);
+      // Record deleted IDs in localStorage and Firestore _deleted_metadata BEFORE updating the category doc
+      // so onSnapshot never resurrects the deleted item from defaults in the interim.
+      const validIds = Array.from(new Set(idsToDelete.filter(Boolean)));
       validIds.forEach(id => recordDeletedCategoryId(id));
-      try {
-        const metaDocRef = doc(db, 'categories', '_deleted_metadata');
-        await setDoc(metaDocRef, { deletedIds: arrayUnion(...validIds) }, { merge: true });
-      } catch (err) {
-        console.warn('Could not update _deleted_metadata in Firestore:', err);
+      if (validIds.length > 0) {
+        try {
+          const metaDocRef = doc(db, 'categories', '_deleted_metadata');
+          await setDoc(metaDocRef, { deletedIds: arrayUnion(...validIds) }, { merge: true });
+        } catch (err) {
+          console.warn('Could not update _deleted_metadata in Firestore:', err);
+        }
+      }
+
+      if (pendingDbWrite) {
+        await pendingDbWrite();
       }
 
       // Optimistically update local state and global category store immediately
