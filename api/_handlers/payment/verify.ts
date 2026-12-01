@@ -1,5 +1,14 @@
 import crypto from "crypto";
-import { setCorsHeaders } from "../../_utils";
+
+function setCorsHeaders(res: any) {
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET,OPTIONS,PATCH,DELETE,POST,PUT");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization"
+  );
+}
 
 function isPlaceholderCredential(val?: string): boolean {
   if (!val) return true;
@@ -17,7 +26,7 @@ function isPlaceholderCredential(val?: string): boolean {
 }
 
 export default async function handler(req: any, res: any) {
-  setCorsHeaders(req, res);
+  setCorsHeaders(res);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
