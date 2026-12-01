@@ -265,17 +265,6 @@ export const processPayment = async (
         },
       };
 
-      if (preferredMethod === 'upi') {
-        options.config = {
-          display: {
-            sequence: ['block.upi', 'block.cards', 'block.netbanking', 'block.wallet'],
-            preferences: {
-              show_default_blocks: true,
-            },
-          },
-        };
-      }
-
       const rzp = new (window as any).Razorpay(options);
       rzp.on('payment.failed', function (response: any) {
         settle({
