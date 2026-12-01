@@ -1,15 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/api/payment/create-order",
-      "destination": "/api/payment/create-order"
-    },
-    {
-      "source": "/api/payment/verify",
-      "destination": "/api/payment/verify"
-    },
-    {
-      "source": "/api/(.*)",
+      "source": "/api/((?!payment/create-order|payment/verify).*)",
       "destination": "/api/[...path]"
     },
     {
