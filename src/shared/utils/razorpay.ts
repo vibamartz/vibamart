@@ -205,6 +205,12 @@ export const processPayment = async (
     };
 
     try {
+      const cleanContact = sanitizeContact(prefill?.contact);
+      const prefillData: Record<string, string> = {};
+      if (prefill?.name?.trim()) prefillData.name = prefill.name.trim();
+      if (prefill?.email?.trim()) prefillData.email = prefill.email.trim();
+      if (cleanContact.length >= 10) prefillData.contact = cleanContact;
+
       const options: any = {
         key: razorpayKey,
         amount: backendOrder.amount ?? Math.round(numericAmount * 100),
@@ -212,11 +218,7 @@ export const processPayment = async (
         order_id: backendOrder.id,
         name,
         description,
-        prefill: {
-          name: prefill?.name || '',
-          email: prefill?.email || '',
-          contact: sanitizeContact(prefill?.contact),
-        },
+        prefill: prefillData,
         theme: {
           color: '#16a34a',
         },

@@ -52,6 +52,8 @@ app.post(["/api/auth/send-email-otp", "/auth/send-email-otp"], sendEmailOtpHandl
 app.post(["/api/auth/verify-email-otp", "/auth/verify-email-otp"], verifyEmailOtpHandler);
 
 // Payments
+app.options(["/api/payment/create-order", "/payment/create-order"], createPaymentOrderHandler);
+app.options(["/api/payment/verify", "/payment/verify"], verifyPaymentHandler);
 app.post(["/api/payment/create-order", "/payment/create-order"], createPaymentOrderHandler);
 app.post(["/api/payment/verify", "/payment/verify"], verifyPaymentHandler);
 
