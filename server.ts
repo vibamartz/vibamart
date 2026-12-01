@@ -54,22 +54,40 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 let razorpayInstance: Razorpay | null = null;
+let razorpayCachedKeyPair: string | null = null;
+
+function isPlaceholderCredential(val?: string): boolean {
+  if (!val) return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  return (
+    lower.includes('your_') ||
+    lower.includes('dummy') ||
+    lower.includes('placeholder') ||
+    lower.includes('paste_') ||
+    trimmed === 'YOUR_RAZORPAY_KEY_ID' ||
+    trimmed === 'YOUR_RAZORPAY_KEY_SECRET'
+  );
+}
 
 function getRazorpay() {
-  if (!razorpayInstance) {
-    const key_id = process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID;
-    const key_secret = process.env.RAZORPAY_KEY_SECRET;
+  const key_id = process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID;
+  const key_secret = process.env.RAZORPAY_KEY_SECRET;
 
-    if (!key_id || !key_secret || key_id === 'YOUR_RAZORPAY_KEY_ID' || key_secret === 'YOUR_RAZORPAY_KEY_SECRET' || key_id.includes('dummy')) {
-      throw new Error("Razorpay credentials are not configured in environment variables.");
-    }
-
-    razorpayInstance = new Razorpay({
-      key_id,
-      key_secret,
-    });
+  if (isPlaceholderCredential(key_id) || isPlaceholderCredential(key_secret)) {
+    throw new Error("Razorpay credentials are not configured in environment variables.");
   }
-  return razorpayInstance;
+
+  const keyPair = `${key_id}:${key_secret}`;
+  if (!razorpayInstance || razorpayCachedKeyPair !== keyPair) {
+    razorpayInstance = new Razorpay({
+      key_id: key_id!.trim(),
+      key_secret: key_secret!.trim(),
+    });
+    razorpayCachedKeyPair = keyPair;
+  }
+  return { razorpay: razorpayInstance, key_id: key_id!.trim() };
 }
 async function startServer() {
   const app = express();
@@ -107,53 +125,91 @@ async function startServer() {
 
   // Razorpay order creation
   app.post("/api/payment/create-order", async (req, res) => {
-    const { amount, currency } = req.body;
+    const { amount, currency } = req.body || {};
     try {
-      const razorpay = getRazorpay();
+      const amountInPaise = Math.round(Number(amount) * 100);
+      if (!Number.isFinite(amountInPaise) || amountInPaise < 100) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid payment amount. Minimum payable amount is ₹1.",
+          code: "INVALID_AMOUNT",
+        });
+      }
+
+      const { razorpay, key_id } = getRazorpay();
       const options = {
-        amount: Math.round(Number(amount) * 100), // amount in the smallest currency unit
+        amount: amountInPaise, // amount in the smallest currency unit (paise)
         currency: currency || "INR",
         receipt: `receipt_${Date.now()}`,
       };
       console.log("Creating Razorpay order with options:", JSON.stringify(options));
       const order = await razorpay.orders.create(options);
-      const activeKey = process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID;
-      res.json({ success: true, order, key_id: activeKey });
+      res.json({ success: true, order, key_id });
     } catch (error: any) {
       console.error("Razorpay Order Creation Error:", error);
       const isConfigError = error.message && (error.message.includes("configured") || error.message.includes("credentials"));
       res.status(isConfigError ? 400 : 500).json({
         success: false,
-        error: error.description || error.message || "Failed to create Razorpay order",
-        code: error.code || "CONFIG_ERROR",
-        isDemo: isConfigError
+        error: error.description || error.error?.description || error.message || "Failed to create Razorpay order",
+        code: error.code || error.error?.code || (isConfigError ? "CONFIG_ERROR" : "ORDER_CREATE_ERROR"),
       });
     }
   });
 
   app.post("/api/payment/verify", (req, res) => {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
     const key_secret = process.env.RAZORPAY_KEY_SECRET;
 
-    if (key_secret && razorpay_order_id && razorpay_payment_id && razorpay_signature) {
-      try {
-        const body = razorpay_order_id + "|" + razorpay_payment_id;
-        const expectedSignature = crypto
-          .createHmac("sha256", key_secret)
-          .update(body.toString())
-          .digest("hex");
-
-        if (expectedSignature === razorpay_signature) {
-          return res.json({ success: true, message: "Payment verified successfully" });
-        } else {
-          return res.status(400).json({ success: false, message: "Invalid payment signature" });
-        }
-      } catch (e: any) {
-        console.error("Signature verification failed:", e);
-      }
+    if (isPlaceholderCredential(key_secret)) {
+      return res.status(500).json({
+        success: false,
+        verified: false,
+        message: "Payment verification is not configured on the server.",
+      });
     }
-    // Fallback/Demo verification response
-    res.json({ success: true, message: "Payment verified (Demo Mode)" });
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        message: "Missing required Razorpay payment verification parameters.",
+      });
+    }
+
+    try {
+      const body = `${razorpay_order_id}|${razorpay_payment_id}`;
+      const expectedSignature = crypto
+        .createHmac("sha256", key_secret!.trim())
+        .update(body)
+        .digest("hex");
+
+      const expectedBuf = Buffer.from(expectedSignature, "utf8");
+      const actualBuf = Buffer.from(String(razorpay_signature), "utf8");
+      const isValid = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+      if (isValid) {
+        return res.json({
+          success: true,
+          verified: true,
+          message: "Payment verified successfully",
+          razorpay_order_id,
+          razorpay_payment_id,
+        });
+      }
+
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        message: "Invalid payment signature",
+      });
+    } catch (e: any) {
+      console.error("Signature verification failed:", e);
+      return res.status(500).json({
+        success: false,
+        verified: false,
+        message: "Payment signature verification error",
+      });
+    }
   });
 
 

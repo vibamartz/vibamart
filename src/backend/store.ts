@@ -297,12 +297,25 @@ export const useCartStore = create<CartState>((set, get) => ({
     const MAX_CART_ITEMS = 100;
 
     // Find the relevant variant if variantId is provided
-    const variant = variantId && product.variants ? product.variants.find(v => v.id === variantId) : null;
+    let resolvedVariantId = variantId;
+    let variant = resolvedVariantId && product.variants ? product.variants.find(v => v.id === resolvedVariantId) : null;
 
     // Validation: if variantId is provided but variant not found, don't add
-    if (variantId && !variant) {
-      console.warn(`Attempted to add invalid variant ${variantId} for product ${product.id}`);
+    if (resolvedVariantId && !variant) {
+      console.warn(`Attempted to add invalid variant ${resolvedVariantId} for product ${product.id}`);
       return { success: false };
+    }
+
+    // If no variantId was specified (e.g. quick Add to Cart from a product card) and base stock is 0/undefined,
+    // fall back to the first active in-stock variant when available.
+    if (!resolvedVariantId && (product.stock === undefined || product.stock <= 0) && Array.isArray(product.variants) && product.variants.length > 0) {
+      const firstInStockVariant = product.variants.find(
+        v => !v.disabled && v.status !== 'disabled' && (v.stock ?? 0) > 0
+      );
+      if (firstInStockVariant) {
+        resolvedVariantId = firstInStockVariant.id;
+        variant = firstInStockVariant;
+      }
     }
 
     // Validation: Check stock & status for the selected variant or base product
@@ -311,7 +324,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       return { success: false, outOfStock: true };
     }
 
-    const normVariantId = variantId || undefined;
+    const normVariantId = resolvedVariantId || undefined;
     const existingIndex = items.findIndex(i => i.productId === product.id && (i.variantId || undefined) === normVariantId);
 
     if (existingIndex >= 0) {

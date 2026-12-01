@@ -523,7 +523,7 @@ export default function ProductDetail() {
     if (result.success) {
       toast.success('Product added to cart successfully.');
     } else if (result.exists) {
-      navigate('/cart');
+      toast.success('Product is already in your cart.');
     } else if (result.limitReached) {
       toast.error('Cart limit reached (100 items max)');
     } else {

@@ -204,7 +204,7 @@ export default function Rewards() {
         }
       });
 
-      if (payResult.success) {
+      if (payResult.success && payResult.verified) {
         const paymentTxId = payResult.paymentId || `PAY-RWD-${Date.now()}`;
         const res = await placeRewardOrder({
           couponId: coupon.id,

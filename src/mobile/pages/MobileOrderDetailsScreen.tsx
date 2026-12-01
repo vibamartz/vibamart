@@ -60,6 +60,7 @@ export default function MobileOrderDetailsScreen() {
     setLoading(true);
     setFetchError(false);
 
+    let unsubFallback: (() => void) | null = null;
     const docRef = doc(db, 'orders', orderId);
     const unsubscribe = onSnapshot(docRef, (snap) => {
       if (snap.exists()) {
@@ -69,18 +70,39 @@ export default function MobileOrderDetailsScreen() {
           prev.length > 0 ? prev : (ordData.items?.map(i => i.productId) || [])
         );
         setFetchError(false);
+        setLoading(false);
       } else {
-        toast.error("Order not found");
-        navigate('/orders');
+        const q = query(collection(db, 'orders'), where('customOrderId', '==', orderId), limit(1));
+        if (unsubFallback) unsubFallback();
+        unsubFallback = onSnapshot(q, (qSnap) => {
+          if (!qSnap.empty) {
+            const ordData = { id: qSnap.docs[0].id, ...qSnap.docs[0].data() } as Order;
+            setOrder(ordData);
+            setSelectedReturnProducts(prev =>
+              prev.length > 0 ? prev : (ordData.items?.map(i => i.productId) || [])
+            );
+            setFetchError(false);
+          } else {
+            toast.error("Order not found");
+            navigate('/orders');
+          }
+          setLoading(false);
+        }, (err) => {
+          console.error("Error querying order by customOrderId:", err);
+          setFetchError(true);
+          setLoading(false);
+        });
       }
-      setLoading(false);
     }, (err) => {
       console.error("Error listening to order:", err);
       setFetchError(true);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (unsubFallback) unsubFallback();
+    };
   }, [orderId, navigate, retryTrigger]);
 
   // Listen to Firestore requests for this order

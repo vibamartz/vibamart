@@ -212,14 +212,6 @@ export default function MobileProductDetailScreen() {
 
   const productId = product?.id || targetSlugOrId || '';
 
-  // Check if item is already in cart
-  const isInCart = cartItems.some(i =>
-    i.productId === productId &&
-    (activeVariants.length > 0
-      ? (i.variantId || undefined) === (selectedVariantId || undefined)
-      : true)
-  );
-
   // Always scroll to top when opening a new product
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -435,7 +427,7 @@ export default function MobileProductDetailScreen() {
     if (result.success) {
       toast.success("Product added to cart successfully.");
     } else if (result.exists) {
-      navigate('/cart');
+      toast.success("Product is already in your cart.");
     } else if (result.limitReached) {
       toast.error("Cart limit reached (100 items max)");
     } else {
@@ -532,6 +524,12 @@ export default function MobileProductDetailScreen() {
 
   const activeVariants = (product.variants || []).filter(v => !v.disabled && v.status !== 'disabled');
   const selectedVariant = activeVariants.find(v => v.id === selectedVariantId);
+  const isInCart = cartItems.some(i =>
+    i.productId === product.id &&
+    (activeVariants.length > 0
+      ? (i.variantId || undefined) === (selectedVariantId || undefined)
+      : true)
+  );
   const basePrice = (selectedVariant?.price && selectedVariant.price > 0) ? selectedVariant.price : (product.discountPrice || product.price);
   const finalPrice = (selectedVariant?.price && selectedVariant.price > 0) ? selectedVariant.price : (basePrice + (selectedVariant?.extraPrice || 0));
   const originalPrice = selectedVariant?.mrp || product.mrp || product.price;
@@ -1064,7 +1062,7 @@ export default function MobileProductDetailScreen() {
       <div className="fixed bottom-[calc(60px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-yellow-100 p-3 shadow-lg flex items-center gap-2 max-w-md mx-auto">
         <button
           onClick={handleAddToCart}
-          className="flex-1 py-3.5 px-3 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95 bg-emerald-50 text-emerald-800 border border-emerald-200"
+          className="flex-1 py-3.5 px-3 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-95 bg-emerald-50 text-emerald-800 border border-emerald-200"
         >
           <ShoppingCart className="w-4 h-4 text-emerald-700" />
           {isInCart ? 'Go to Cart' : 'Add to Cart'}

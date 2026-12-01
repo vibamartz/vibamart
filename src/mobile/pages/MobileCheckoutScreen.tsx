@@ -4,7 +4,7 @@ import {
   MapPin, Phone, CreditCard, Banknote, ShieldCheck, CheckCircle2,
   ArrowRight, Plus, Check, Edit2, AlertCircle, ShoppingBag
 } from 'lucide-react';
-import { collection, addDoc, doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
+import { collection, addDoc, doc, setDoc, getDoc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { db } from '../../backend/firebase/firebase';
 import { Address, Order } from '../../shared/types';
 import { useCartStore, useAuthStore } from '../../backend/store';
@@ -12,10 +12,11 @@ import { useLocationStore } from '../../shared/utilities/useLocationStore';
 import { lookupZipcode } from '../../backend/services/zipcode';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'motion/react';
-import { processPayment } from '../../shared/utils/razorpay';
+import { processPayment, PaymentResult } from '../../shared/utils/razorpay';
 import { NotificationEngine, sanitizeFirestoreData } from '../../backend/services/notificationEngine';
 import LocationPickerModal from '../../desktop/components/LocationPickerModal';
 import { calculateShippingFee } from '../../shared/utilities/shippingUtils';
+import { generateUniqueOrderId } from '../../shared/utilities/orderUtils';
 
 
 
@@ -61,7 +62,7 @@ export default function MobileCheckoutScreen() {
 
   useEffect(() => {
     if (!isCodAvailableForCart && paymentMethod === 'cod') {
-      setPaymentMethod('upi');
+      setPaymentMethod('razorpay');
     }
   }, [isCodAvailableForCart, paymentMethod]);
 
@@ -85,6 +86,13 @@ export default function MobileCheckoutScreen() {
     country: 'India',
     zip: ''
   };
+
+  useEffect(() => {
+    const resolvedPhone = user?.phone || selectedAddress?.phone || user?.address?.phone || '';
+    const resolvedName = user?.displayName || selectedAddress?.fullName || '';
+    if (!contactPhone && resolvedPhone) setContactPhone(resolvedPhone);
+    if (!contactName && resolvedName) setContactName(resolvedName);
+  }, [user?.phone, user?.displayName, user?.address?.phone, selectedAddress?.phone, selectedAddress?.fullName]);
 
   const handleSaveNewAddress = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,7 +139,8 @@ export default function MobileCheckoutScreen() {
       toast.warning("Please select a delivery address.");
       return;
     }
-    if (!contactPhone || contactPhone.length < 10) {
+    const effectivePhone = (contactPhone || selectedAddress.phone || user?.phone || '').replace(/\D/g, '');
+    if (!effectivePhone || effectivePhone.length < 10) {
       toast.warning("Please enter a valid mobile number.");
       return;
     }
@@ -153,14 +162,15 @@ export default function MobileCheckoutScreen() {
 
     setIsPlacingOrder(true);
 
-    let payResult: any = { success: true, method: paymentMethod, paymentId: '' };
+    let payResult: PaymentResult = { success: true, verified: false, method: paymentMethod, paymentId: '' };
 
     if (paymentMethod !== 'cod') {
       payResult = await processPayment({
         amount: grandTotal,
         currency: 'INR',
-        name: 'ViBa Mart Mobile',
-        description: 'Mobile Order Checkout',
+        name: 'ViBa Mart',
+        description: 'Order Checkout Payment',
+        preferredMethod: paymentMethod === 'upi' ? 'upi' : 'razorpay',
         prefill: {
           name: selectedAddress.fullName || contactName || user?.displayName || '',
           email: user?.email || '',
@@ -168,25 +178,24 @@ export default function MobileCheckoutScreen() {
         }
       });
 
-      if (!payResult.success) {
+      if (!payResult.success || !payResult.verified) {
         setIsPlacingOrder(false);
         if (payResult.error && payResult.error !== 'Payment cancelled by user') {
           toast.error(payResult.error || "Payment failed. Please try again.");
         } else if (payResult.error === 'Payment cancelled by user') {
-          toast.warning("Payment failed. Please try again.");
+          toast.warning("Payment cancelled.");
+        } else {
+          toast.error("Payment verification failed. Order not placed.");
         }
         return;
       }
     }
 
-    const customId = `VBM${Date.now().toString().slice(-6)}`;
-
     const rawOrder: any = {
-      customOrderId: customId,
-      customerId: user?.uid || 'guest_' + Date.now(),
+      customerId: user ? user.uid : 'guest',
       contactEmail: user?.email || 'guest@vibamart.com',
       contactName: selectedAddress.fullName || contactName || 'Guest User',
-      contactPhone: contactPhone || selectedAddress.phone,
+      contactPhone: contactPhone || selectedAddress.phone || user?.phone || '',
       items: items.map(i => {
         const variant = i.variantId ? i.product.variants?.find(v => v.id === i.variantId) : null;
         const basePrice = (variant?.price && variant.price > 0) ? variant.price : (i.product.discountPrice || i.product.price);
@@ -233,31 +242,36 @@ export default function MobileCheckoutScreen() {
         return itemObj;
       }),
       subtotal: cartTotal,
+      shipping: deliveryCharge,
       deliveryCharge,
       codFee,
       total: grandTotal,
       status: 'pending',
-      paymentStatus: paymentMethod === 'cod' ? 'pending' : 'paid',
-      paymentMethod,
+      paymentStatus: paymentMethod === 'cod' ? 'pending' : (payResult.verified ? 'paid' : 'pending'),
+      paymentMethod: paymentMethod === 'cod' ? 'cod' : (payResult.method || paymentMethod),
       address: selectedAddress,
       createdAt: new Date().toISOString(),
       statusHistory: [
         {
           status: 'pending',
           timestamp: new Date().toISOString(),
-          message: 'Order placed successfully'
+          message: 'Order placed successfully',
+          location: selectedAddress.city || 'Unknown'
         }
       ]
     };
 
-    if (payResult.paymentId) {
-      rawOrder.paymentReference = payResult.paymentId;
-    }
-
-    const newOrder = sanitizeFirestoreData(rawOrder);
+    if (payResult.paymentId) rawOrder.paymentReference = payResult.paymentId;
+    if (payResult.orderId) rawOrder.razorpayOrderId = payResult.orderId;
+    if (payResult.paymentId) rawOrder.razorpayPaymentId = payResult.paymentId;
+    if (payResult.signature) rawOrder.razorpaySignature = payResult.signature;
+    if (payResult.verified) rawOrder.paymentVerified = true;
 
     try {
-      const docRef = await addDoc(collection(db, 'orders'), newOrder);
+      const uniqueId = await generateUniqueOrderId();
+      rawOrder.customOrderId = uniqueId;
+      const newOrder = sanitizeFirestoreData(rawOrder);
+      await setDoc(doc(db, 'orders', uniqueId), newOrder);
 
       // Update inventory stock according to existing inventory logic
       try {
@@ -295,14 +309,31 @@ export default function MobileCheckoutScreen() {
 
       // Dispatch order confirmation push & in-app notification
       try {
-        await NotificationEngine.notifyOrderConfirmed({ id: docRef.id, ...newOrder } as Order);
+        await NotificationEngine.notifyOrderConfirmed({ id: uniqueId, ...newOrder } as Order);
       } catch (notifErr) {
         console.warn('Failed to send mobile order confirmation notification:', notifErr);
       }
 
+      if (user && selectedAddress.street) {
+        const isDuplicate = user.addresses?.some(
+          a => a.street === selectedAddress.street && a.house === selectedAddress.house && a.city === selectedAddress.city && a.zip === selectedAddress.zip
+        );
+        if (!isDuplicate) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              addresses: arrayUnion(selectedAddress),
+              ...(!user.address ? { address: selectedAddress } : {})
+            });
+          } catch (addrErr) {
+            console.warn('Failed to sync address to user profile:', addrErr);
+          }
+        }
+      }
+
       clearCart();
       toast.success("Your order has been placed successfully.");
-      navigate('/order-success', { state: { orderId: docRef.id, customId, order: { id: docRef.id, ...newOrder } } });
+      navigate('/order-success', { state: { orderId: uniqueId, customId: uniqueId, order: { id: uniqueId, ...newOrder } } });
     } catch (err) {
       console.error("Failed to place order:", err);
       toast.error("Unable to place your order.");
@@ -435,22 +466,27 @@ export default function MobileCheckoutScreen() {
           Order Items ({items.length})
         </h3>
         <div className="divide-y divide-gray-100/80">
-          {items.map((item) => (
-            <div key={item.productId} className="py-2 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <img
-                  src={item.product.images?.[0] || 'https://via.placeholder.com/40'}
-                  alt={item.product.name}
-                  className="w-8 h-8 rounded-lg object-cover border border-gray-200 shrink-0"
-                />
-                <span className="font-bold text-gray-900 truncate max-w-[170px]">{item.product.name}</span>
-                <span className="text-gray-400 font-semibold">x{item.quantity}</span>
+          {items.map((item) => {
+            const variant = item.variantId ? item.product.variants?.find(v => v.id === item.variantId) : null;
+            const basePrice = (variant?.price && variant.price > 0) ? variant.price : (item.product.discountPrice || item.product.price);
+            const unitPrice = (variant?.price && variant.price > 0) ? variant.price : (basePrice + (variant?.extraPrice || 0));
+            return (
+              <div key={`${item.productId}-${item.variantId || 'base'}`} className="py-2 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img
+                    src={variant?.image || variant?.images?.[0] || item.product.images?.[0] || 'https://via.placeholder.com/40'}
+                    alt={item.product.name}
+                    className="w-8 h-8 rounded-lg object-cover border border-gray-200 shrink-0"
+                  />
+                  <span className="font-bold text-gray-900 truncate max-w-[170px]">{item.product.name}</span>
+                  <span className="text-gray-400 font-semibold">x{item.quantity}</span>
+                </div>
+                <span className="font-extrabold text-gray-900">
+                  ₹{(unitPrice * item.quantity).toLocaleString()}
+                </span>
               </div>
-              <span className="font-extrabold text-gray-900">
-                ₹{((item.product.discountPrice || item.product.price) * item.quantity).toLocaleString()}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

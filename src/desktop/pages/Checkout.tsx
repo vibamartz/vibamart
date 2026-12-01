@@ -11,47 +11,17 @@ import { Order, OrderItem, Address } from '../../shared/types';
 import axios from 'axios';
 import { lookupZipcode } from '../../backend/services/zipcode';
 import PermissionPromptModal from '../../shared/components/PermissionPromptModal';
-import { processPayment } from '../../shared/utils/razorpay';
+import { processPayment, PaymentResult } from '../../shared/utils/razorpay';
 import { NotificationEngine, sanitizeFirestoreData } from '../../backend/services/notificationEngine';
 import LocationPickerModal from '../components/LocationPickerModal';
 import { calculateShippingFee } from '../../shared/utilities/shippingUtils';
+import { generateUniqueOrderId } from '../../shared/utilities/orderUtils';
 
 
 declare global {
   interface Window {
     Razorpay: any;
   }
-}
-
-async function generateUniqueOrderId(): Promise<string> {
-  const prefix = "VBM";
-  const today = new Date();
-  const yyyy = today.getFullYear();
-  const mm = String(today.getMonth() + 1).padStart(2, '0');
-  const dd = String(today.getDate()).padStart(2, '0');
-  const dateStr = `${yyyy}${mm}${dd}`;
-  
-  let isUnique = false;
-  let attempts = 0;
-  let orderId = "";
-  
-  while (!isUnique && attempts < 100) {
-    attempts++;
-    const randomDigits = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
-    orderId = `${prefix}${dateStr}${randomDigits}`;
-    
-    const docRef = doc(db, 'orders', orderId);
-    const docSnap = await getDoc(docRef);
-    if (!docSnap.exists()) {
-      isUnique = true;
-    }
-  }
-  
-  if (!isUnique) {
-    throw new Error("Failed to generate a unique Order ID. Please try again.");
-  }
-  
-  return orderId;
 }
 
 export default function Checkout() {
@@ -344,14 +314,6 @@ export default function Checkout() {
       return;
     }
 
-    if (paymentMethod === 'razorpay' && !window.Razorpay) {
-      const res = await loadRazorpay();
-      if (!res) {
-        toast.error('Razorpay SDK failed to load. Are you online?');
-        return;
-      }
-    }
-
     setLoading(true);
 
     try {
@@ -407,7 +369,7 @@ export default function Checkout() {
         return oi;
       });
 
-      const finalizeOrder = async (pMethod: string, pStatus: string) => {
+      const finalizeOrder = async (pMethod: string, pStatus: string, payMeta?: PaymentResult) => {
         const orderAddress: Address = {
           fullName: address.fullName || user?.displayName || guestInfo.name || "",
           phone: address.phone || user?.phone || guestInfo.phone || "",
@@ -442,6 +404,12 @@ export default function Checkout() {
             }
           ]
         };
+
+        if (payMeta?.paymentId) rawOrderData.paymentReference = payMeta.paymentId;
+        if (payMeta?.orderId) rawOrderData.razorpayOrderId = payMeta.orderId;
+        if (payMeta?.paymentId) rawOrderData.razorpayPaymentId = payMeta.paymentId;
+        if (payMeta?.signature) rawOrderData.razorpaySignature = payMeta.signature;
+        if (payMeta?.verified) rawOrderData.paymentVerified = true;
 
         const contactEmail = user ? user.email : guestInfo.email;
         const contactName = user ? user.displayName : guestInfo.name;
@@ -532,14 +500,16 @@ export default function Checkout() {
           }
         });
 
-        if (result.success) {
-          await finalizeOrder(result.method || 'razorpay', 'paid');
+        if (result.success && result.verified) {
+          await finalizeOrder(result.method || 'razorpay', 'paid', result);
         } else {
           setLoading(false);
           if (result.error && result.error !== 'Payment cancelled by user') {
             toast.error(result.error || 'Payment failed. Please try again.');
           } else if (result.error === 'Payment cancelled by user') {
-            toast.warning('Payment failed. Please try again.');
+            toast.warning('Payment cancelled.');
+          } else {
+            toast.error('Payment verification failed. Order not placed.');
           }
         }
       }

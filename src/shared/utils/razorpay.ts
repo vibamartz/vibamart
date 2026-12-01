@@ -1,10 +1,9 @@
-import toast from 'react-hot-toast';
-
 export interface PaymentDetails {
   amount: number; // Amount in INR
   currency?: string;
   name?: string;
   description?: string;
+  preferredMethod?: 'razorpay' | 'upi' | 'card' | 'netbanking' | 'wallet';
   prefill?: {
     name?: string;
     email?: string;
@@ -14,6 +13,7 @@ export interface PaymentDetails {
 
 export interface PaymentResult {
   success: boolean;
+  verified?: boolean;
   paymentId?: string;
   orderId?: string;
   signature?: string;
@@ -21,54 +21,135 @@ export interface PaymentResult {
   error?: string;
 }
 
+const RAZORPAY_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
+
+function isPlaceholderKey(val?: string): boolean {
+  if (!val) return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  return (
+    lower.includes('your_') ||
+    lower.includes('dummy') ||
+    lower.includes('placeholder') ||
+    lower.includes('paste_') ||
+    trimmed === 'YOUR_RAZORPAY_KEY_ID'
+  );
+}
+
+function sanitizeContact(contact?: string): string {
+  if (!contact) return '';
+  const cleaned = contact.replace(/[^\d+]/g, '');
+  if (cleaned.startsWith('+')) {
+    return cleaned.slice(0, 15);
+  }
+  const digits = cleaned.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2);
+  }
+  return digits.slice(-10);
+}
+
 /**
  * Dynamically loads the Razorpay checkout script if not already available in DOM.
  */
 export const loadRazorpayScript = (): Promise<boolean> => {
   return new Promise((resolve) => {
-    if (typeof window !== 'undefined' && (window as any).Razorpay) {
+    if (typeof window === 'undefined') {
+      return resolve(false);
+    }
+    if ((window as any).Razorpay) {
       return resolve(true);
     }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      `script[src="${RAZORPAY_SCRIPT_URL}"]`
+    );
+
+    if (existingScript) {
+      if (existingScript.dataset.loaded === 'true') {
+        return resolve(Boolean((window as any).Razorpay));
+      }
+      if (existingScript.dataset.failed === 'true') {
+        existingScript.remove();
+      } else {
+        existingScript.addEventListener('load', () => resolve(Boolean((window as any).Razorpay)), { once: true });
+        existingScript.addEventListener('error', () => resolve(false), { once: true });
+        return;
+      }
+    }
+
     const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.src = RAZORPAY_SCRIPT_URL;
     script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
+    script.onload = () => {
+      script.dataset.loaded = 'true';
+      resolve(Boolean((window as any).Razorpay));
+    };
+    script.onerror = () => {
+      script.dataset.failed = 'true';
+      resolve(false);
+    };
     document.body.appendChild(script);
   });
 };
 
 /**
- * Main payment entry point for Razorpay gateway with backend order support & demo mode fallback.
+ * Main payment entry point for Razorpay gateway with mandatory server-side order creation & signature verification.
  */
 export const processPayment = async (
   details: PaymentDetails
 ): Promise<PaymentResult> => {
-  const { amount, currency = 'INR', name = 'ViBa Mart', description = 'Purchase Payment', prefill } = details;
+  const {
+    amount,
+    currency = 'INR',
+    name = 'ViBa Mart',
+    description = 'Purchase Payment',
+    preferredMethod = 'razorpay',
+    prefill,
+  } = details;
+
+  const numericAmount = Number(amount);
+  if (!Number.isFinite(numericAmount) || numericAmount < 1) {
+    return {
+      success: false,
+      verified: false,
+      error: 'Invalid payment amount. Minimum payable amount is ₹1.',
+    };
+  }
 
   let backendOrder: any = null;
-  let razorpayKey: string = '';
+  let razorpayKey = '';
 
-  // 1. Try to create Razorpay order on backend if API server is running
+  // 1. Create Razorpay order on backend (required for secure signature verification)
   try {
     const res = await fetch('/api/payment/create-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount, currency }),
+      body: JSON.stringify({ amount: numericAmount, currency }),
     });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.order) {
-        backendOrder = data.order;
-        razorpayKey = data.key_id || '';
-      }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success || !data?.order?.id) {
+      return {
+        success: false,
+        verified: false,
+        error: data?.error || 'Unable to initialize payment order. Please try again.',
+      };
     }
-  } catch (e) {
-    console.warn("Backend Razorpay order endpoint not reachable, checking client env...", e);
+
+    backendOrder = data.order;
+    razorpayKey = data.key_id || '';
+  } catch (e: any) {
+    console.error('Backend Razorpay order endpoint failed:', e);
+    return {
+      success: false,
+      verified: false,
+      error: 'Payment service is unreachable. Please check your connection and try again.',
+    };
   }
 
-  // 2. Fallback to client environment variable if backend key was not provided
+  // 2. Fallback to client environment key only if backend did not return key_id
   if (!razorpayKey) {
     razorpayKey =
       (import.meta as any).env?.VITE_RAZORPAY_KEY_ID ||
@@ -76,106 +157,141 @@ export const processPayment = async (
       '';
   }
 
-  const isDummyKey = !razorpayKey || razorpayKey === 'rzp_test_dummyKey12345' || razorpayKey.includes('dummy');
+  if (isPlaceholderKey(razorpayKey)) {
+    return {
+      success: false,
+      verified: false,
+      error: 'Razorpay payment gateway is not configured.',
+    };
+  }
 
-  // Load SDK
+  // 3. Load Razorpay Checkout SDK
   const sdkLoaded = await loadRazorpayScript();
+  if (!sdkLoaded || !(window as any).Razorpay) {
+    return {
+      success: false,
+      verified: false,
+      error: 'Razorpay SDK failed to load. Please check your internet connection.',
+    };
+  }
 
-  // 3. Launch Razorpay modal if real credentials and SDK are available
-  if (sdkLoaded && !isDummyKey && (window as any).Razorpay) {
-    return new Promise((resolve) => {
-      try {
-        const options: any = {
-          key: razorpayKey,
-          amount: Math.round(amount * 100),
-          currency,
-          name,
-          description,
-          prefill: {
-            name: prefill?.name || '',
-            email: prefill?.email || '',
-            contact: prefill?.contact || '',
-          },
-          theme: {
-            color: '#16a34a',
-          },
-          handler: async function (response: any) {
-            // Verify payment signature on backend if available
-            try {
-              if (response.razorpay_order_id && response.razorpay_signature) {
-                await fetch('/api/payment/verify', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                  }),
-                });
-              }
-            } catch (err) {
-              console.warn("Verification API failed, proceeding with client payment ID", err);
+  // 4. Open Razorpay Checkout modal & verify payment signature on backend
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (result: PaymentResult) => {
+      if (!settled) {
+        settled = true;
+        resolve(result);
+      }
+    };
+
+    try {
+      const options: any = {
+        key: razorpayKey,
+        amount: backendOrder.amount ?? Math.round(numericAmount * 100),
+        currency: backendOrder.currency || currency,
+        order_id: backendOrder.id,
+        name,
+        description,
+        prefill: {
+          name: prefill?.name || '',
+          email: prefill?.email || '',
+          contact: sanitizeContact(prefill?.contact),
+        },
+        theme: {
+          color: '#16a34a',
+        },
+        retry: {
+          enabled: true,
+          max_count: 3,
+        },
+        handler: async function (response: any) {
+          if (!response?.razorpay_order_id || !response?.razorpay_payment_id || !response?.razorpay_signature) {
+            settle({
+              success: false,
+              verified: false,
+              error: 'Incomplete payment response received from Razorpay.',
+            });
+            return;
+          }
+
+          try {
+            const verifyRes = await fetch('/api/payment/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+
+            const verifyData = await verifyRes.json().catch(() => null);
+            if (!verifyRes.ok || !verifyData?.success || !verifyData?.verified) {
+              settle({
+                success: false,
+                verified: false,
+                error: verifyData?.message || 'Payment verification failed. Your order was not marked as paid.',
+              });
+              return;
             }
 
-            resolve({
+            settle({
               success: true,
-              paymentId: response.razorpay_payment_id || `PAY-${Date.now()}`,
-              orderId: response.razorpay_order_id || backendOrder?.id,
+              verified: true,
+              paymentId: response.razorpay_payment_id,
+              orderId: response.razorpay_order_id,
               signature: response.razorpay_signature,
-              method: 'razorpay',
+              method: preferredMethod === 'upi' ? 'upi' : 'razorpay',
+            });
+          } catch (err) {
+            console.error('Payment verification request failed:', err);
+            settle({
+              success: false,
+              verified: false,
+              error: 'Could not verify payment with server. Please contact support if amount was debited.',
+            });
+          }
+        },
+        modal: {
+          confirm_close: true,
+          ondismiss: function () {
+            settle({
+              success: false,
+              verified: false,
+              error: 'Payment cancelled by user',
             });
           },
-          modal: {
-            ondismiss: function () {
-              resolve({
-                success: false,
-                error: 'Payment cancelled by user',
-              });
+        },
+      };
+
+      if (preferredMethod === 'upi') {
+        options.config = {
+          display: {
+            sequence: ['block.upi', 'block.cards', 'block.netbanking', 'block.wallet'],
+            preferences: {
+              show_default_blocks: true,
             },
           },
         };
-
-        if (backendOrder?.id) {
-          options.order_id = backendOrder.id;
-        }
-
-        const rzp = new (window as any).Razorpay(options);
-        rzp.on('payment.failed', function (response: any) {
-          resolve({
-            success: false,
-            error: response.error?.description || 'Payment failed',
-          });
-        });
-        rzp.open();
-      } catch (err: any) {
-        console.error("Razorpay SDK initialization failed, using demo fallback:", err);
-        simulateTestPayment(details).then(resolve);
       }
-    });
-  }
 
-  // 4. Smooth test mode simulation fallback if credentials are placeholder/dummy
-  return simulateTestPayment(details);
-};
-
-const simulateTestPayment = async (details: PaymentDetails): Promise<PaymentResult> => {
-  return new Promise((resolve) => {
-    toast.loading('Payment is still processing...', {
-      id: 'payment-toast',
-      duration: 1500,
-    });
-
-    setTimeout(() => {
-      const mockPayId = `PAY_DEMO_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      toast.success('Payment completed successfully.', {
-        id: 'payment-toast',
+      const rzp = new (window as any).Razorpay(options);
+      rzp.on('payment.failed', function (response: any) {
+        settle({
+          success: false,
+          verified: false,
+          error: response?.error?.description || response?.error?.reason || 'Payment failed',
+        });
       });
-      resolve({
-        success: true,
-        paymentId: mockPayId,
-        orderId: `ORD_DEMO_${Date.now()}`,
-        method: 'razorpay_demo',
+      rzp.open();
+    } catch (err: any) {
+      console.error('Razorpay SDK initialization failed:', err);
+      settle({
+        success: false,
+        verified: false,
+        error: err?.message || 'Failed to open Razorpay checkout.',
       });
-    }, 1200);
+    }
   });
 };

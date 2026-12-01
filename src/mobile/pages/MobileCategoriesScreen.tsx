@@ -178,7 +178,9 @@ export default function MobileCategoriesScreen() {
     if (res.success) {
       toast.success('Added to Cart', { icon: '🛒' });
     } else if (res.exists) {
-      navigate('/cart');
+      toast.success('Product is already in your cart.');
+    } else if (res.limitReached) {
+      toast.error('Cart limit reached (100 items max)');
     } else {
       toast.error('Out of stock');
     }
